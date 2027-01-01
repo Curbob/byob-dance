@@ -3,11 +3,12 @@
 // mirror() swaps sides. Keys are [beat, partialPose]; a move loops over `beats`.
 import { fullPose, mirrorPose, lerpPose, solve } from './skeleton.js';
 import { EXTRA_MOVES } from './moves-extra.js';
+import { hand, HAND_KEYS } from './hands.js';
 
 // arm presets (side-agnostic: Abd, Flx, Tw, Elb)
 const A = {
-  down: [10, 0, 0, 15], low: [35, 0, 0, 30], side: [90, 0, 0, 5], vUp: [145, 15, 0, 5], up: [172, 5, 0, 5],
-  fwd: [5, 90, 0, 5], hip: [50, -5, -90, 110], flex: [90, 0, 90, 95], clap: [0, 70, -90, 62], clapLow: [0, 40, -90, 50],
+  down: [10, 0, 0, 15], low: [35, 0, 0, 30], side: [90, 0, 0, 5], vUp: [145, 15, 0, 5], up: [172, 5, 0, 5], upFist: [172, 5, 0, 5],
+  fwd: [5, 90, 0, 5], hip: [50, -5, -90, 110], flex: [90, 0, 90, 95], clap: [-20, 42, -30, 84], clapLow: [0, 40, -90, 50],
   clapHi: [172, 10, 90, 45], chamber: [25, 10, 90, 135], across: [-25, 35, 0, 10], roof: [115, 0, 90, 80],
   push: [150, 0, 90, 20], robot: [8, 0, 0, 90], robotUp: [8, 0, 0, 150], wave: [150, 0, 0, 35],
   rollHi: [0, 85, -90, 85], rollLo: [0, 55, -90, 85], swing: [55, 20, 0, 25], diag: [150, 25, 0, 0], shimmy: [60, 10, 90, 90],
@@ -18,7 +19,7 @@ const L = { // leg presets: LAbd, LFlx, Knee
 };
 function arms(l, r) {
   const a = A[l], b = A[r];
-  return { lAbd: a[0], lFlx: a[1], lTw: a[2], lElb: a[3], rAbd: b[0], rFlx: b[1], rTw: b[2], rElb: b[3] };
+  return { lAbd: a[0], lFlx: a[1], lTw: a[2], lElb: a[3], rAbd: b[0], rFlx: b[1], rTw: b[2], rElb: b[3], ...hand('l', l), ...hand('r', r) };
 }
 function legs(l, r) {
   const a = L[l], b = L[r];
@@ -136,13 +137,13 @@ export const MOVES = [
     [3.5, P(['side', 'side'], ['stand', 'stand'], { jump: 0.12 })],
   ] },
   { id: 'punch', name: 'Power Punch', cue: 'Punch the sky', beats: 4, energy: 3, keys: [
-    [0, P(['chamber', 'up'], ['wide', 'wide'], { hdN: -15, spS: -6 })],
+    [0, P(['chamber', 'upFist'], ['wide', 'wide'], { hdN: -15, spS: -6 })],
     [0.5, P(['chamber', 'chamber'], ['crouch', 'crouch'], { spF: 10 })],
-    [1, P(['up', 'chamber'], ['wide', 'wide'], { hdN: -15, spS: 6 })],
+    [1, P(['upFist', 'chamber'], ['wide', 'wide'], { hdN: -15, spS: 6 })],
     [1.5, P(['chamber', 'chamber'], ['crouch', 'crouch'], { spF: 10 })],
-    [2, P(['chamber', 'up'], ['wide', 'wide'], { hdN: -15, spS: -6 })],
+    [2, P(['chamber', 'upFist'], ['wide', 'wide'], { hdN: -15, spS: -6 })],
     [2.5, P(['chamber', 'chamber'], ['crouch', 'crouch'], { spF: 10 })],
-    [3, P(['up', 'up'], ['wide', 'wide'], { hdN: -20, jump: 0.08 })],
+    [3, P(['upFist', 'upFist'], ['wide', 'wide'], { hdN: -20, jump: 0.08 })],
     [3.5, P(['chamber', 'chamber'], ['crouch', 'crouch'], { spF: 10 })],
   ] },
   { id: 'jumpClap', name: 'Jump & Clap', cue: 'Crouch, clap, jump!', beats: 4, energy: 3, keys: [
@@ -272,7 +273,7 @@ export function moveSteps(m) {
 /** lazily computed + cached (module load order: sampleMove's tables aren't ready at this point) */
 export function stepsOf(m) { if (m.steps == null) m.steps = moveSteps(m); return m.steps; }
 
-const ARM_KEYS = ['lAbd', 'lFlx', 'lTw', 'lElb', 'rAbd', 'rFlx', 'rTw', 'rElb'];
+const ARM_KEYS = ['lAbd', 'lFlx', 'lTw', 'lElb', 'rAbd', 'rFlx', 'rTw', 'rElb', ...HAND_KEYS.flatMap(k => ['l' + k, 'r' + k])];
 /**
  * Combine two moves: footwork/groove (legs, hips, spine, travel) from `base`, arm pattern from `donor`.
  * Lets a feet-only mocap clip become a dance-game-style arm-led move without losing its real groove.
@@ -331,10 +332,18 @@ export async function loadMocap(url = 'data/mocap-moves.json') {
 const ease = u => 0.5 - 0.5 * Math.cos(Math.PI * u);
 // Tangent scale per feel: 0 = stop at every key (old robotic look), 1 = full Catmull-Rom flow.
 const FEEL = { robot: 0, hit: 0.45, groove: 0.7, flow: 1 };
-/** Sample a move at local beat t (loops). Cubic Hermite through the keys, so limbs keep momentum between hits. */
-export function sampleMove(move, t, mirror = false) {
+// Snap: how much each feel waits on a pose and then hits the next one (1 = full effect of the Snap slider).
+const SNAP = { robot: 0, hit: 1, groove: 0.75, flow: 0.3 };
+const HIT_KEYS = ['lAbd', 'lFlx', 'lElb', 'rAbd', 'rFlx', 'rElb', 'spS', 'spT', 'hdR', 'hdT'];
+/** Re-time one key-to-key segment: linger near the old pose, then travel fast and arrive on the key. */
+function snapU(u, amt, h) {
+  const wait = 0.42 * Math.min(1, h), v = Math.max(0, (u - wait) / (1 - wait));
+  return u + (v * v * (3 - 2 * v) - u) * amt;
+}
+/** Sample a move at local beat t (loops). `snap` 0..1 adds hit-and-settle timing to hand-made moves. Cubic Hermite through the keys, so limbs keep momentum between hits. */
+export function sampleMove(move, t, mirror = false, snap = 0) {
   if (move.combo) { // layered move: legs/body from the base clip, arms from the donor (donor loops / holds itself)
-    const p = sampleMove(move.combo[0], t, false), a = sampleMove(move.combo[1], t, false);
+    const p = sampleMove(move.combo[0], t, false, snap), a = sampleMove(move.combo[1], t, false, snap);
     for (const k of ARM_KEYS) p[k] = a[k];
     return mirror ? mirrorPose(p) : p;
   }
@@ -346,7 +355,7 @@ export function sampleMove(move, t, mirror = false) {
   else for (let k = 0; k < K; k++) if (ks[k][0] <= t) i = k;
   const at = (j) => { const w = Math.floor(j / K), r = ((j % K) + K) % K; return [ks[r][0] + w * n, ks[r][1]]; };
   const [t0, p0] = at(i), [t1, p1] = at(i + 1), [tm, pm] = at(i - 1), [t2, p2] = at(i + 2);
-  const h = (t1 - t0) || 1, u = (t - t0) / h;
+  const h = (t1 - t0) || 1, amt = move.mocap ? 0 : snap * SNAP[move.feel || 'groove'], raw = (t - t0) / h, u = amt ? snapU(raw, amt, h) : raw;
   let p;
   const tension = FEEL[move.feel || 'groove'];
   if (tension === 0) p = lerpPose(p0, p1, ease(u));
@@ -356,6 +365,13 @@ export function sampleMove(move, t, mirror = false) {
     for (const k in p0) {
       const m0 = tension * (p1[k] - pm[k]) / ((t1 - tm) || 1) * h, m1 = tension * (p2[k] - p0[k]) / ((t2 - t0) || 1) * h;
       p[k] = h00 * p0[k] + h10 * m0 + h01 * p1[k] + h11 * m1;
+    }
+    if (amt) {
+      // jumps follow gravity, not the snap timing
+      if (p0.jump || p1.jump) p.jump = p0.jump + (p1.jump - p0.jump) * ease(Math.max(0, Math.min(1, raw)));
+      // follow-through: limbs carry a little past the pose they just hit, then settle back
+      const tau = (t - t0) / (0.45 * Math.min(1, h));
+      if (tau < 1) { const os = 0.07 * amt * Math.min(1, t0 - tm) * Math.sin(Math.PI * tau) ** 2 * (1 - tau * 0.5); for (const k of HIT_KEYS) p[k] += os * Math.max(-90, Math.min(90, p0[k] - pm[k])); }
     }
   }
   if (move.spin) { // full turn between spin[0]..spin[1] beats (yaw wraps, so no un-spin at loop)

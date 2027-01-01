@@ -3,11 +3,13 @@
 // loop over `beats`; arm tuple [Abd, Flx, Tw, Elb], leg tuple [LAbd, LFlx, Knee]. Only generic, individual moves
 // (points, punches, waves, claps, pushes …) — no routine or sequence from any song is encoded here.
 
+import { hand } from './hands.js';
+
 // arm presets (side-agnostic). The first block is copied from moves.js; the second block is new (hand targets
 // solved by brute-force FK search, then checked for hand/head/torso clearance with tools/extra-moves-check.mjs).
 const A = {
-  down: [10, 0, 0, 15], low: [35, 0, 0, 30], side: [90, 0, 0, 5], vUp: [145, 15, 0, 5], up: [172, 5, 0, 5],
-  fwd: [5, 90, 0, 5], hip: [50, -5, -90, 110], flex: [90, 0, 90, 95], clap: [0, 70, -90, 62], clapLow: [0, 40, -90, 50],
+  down: [10, 0, 0, 15], low: [35, 0, 0, 30], side: [90, 0, 0, 5], vUp: [145, 15, 0, 5], up: [172, 5, 0, 5], upFist: [172, 5, 0, 5],
+  fwd: [5, 90, 0, 5], hip: [50, -5, -90, 110], flex: [90, 0, 90, 95], clap: [-20, 42, -30, 84], clapLow: [0, 40, -90, 50],
   clapHi: [172, 10, 90, 45], chamber: [25, 10, 90, 135], across: [-25, 35, 0, 10], roof: [115, 0, 90, 80],
   push: [150, 0, 90, 20], wave: [150, 0, 0, 35], swing: [55, 20, 0, 25], diag: [150, 25, 0, 0],
   // --- new ---
@@ -78,7 +80,7 @@ const L = { // leg presets: LAbd, LFlx, Knee
 function arms(l, r) {
   const a = A[l], b = A[r];
   if (!a || !b) throw new Error('unknown arm preset ' + l + '/' + r);
-  return { lAbd: a[0], lFlx: a[1], lTw: a[2], lElb: a[3], rAbd: b[0], rFlx: b[1], rTw: b[2], rElb: b[3] };
+  return { lAbd: a[0], lFlx: a[1], lTw: a[2], lElb: a[3], rAbd: b[0], rFlx: b[1], rTw: b[2], rElb: b[3], ...hand('l', l), ...hand('r', r) };
 }
 function legs(l, r) {
   const a = L[l], b = L[r];
@@ -127,7 +129,7 @@ export const EXTRA_MOVES = [
 
   // ---------- punches & pushes ----------
   { id: 'fistPump', name: 'Fist Pump', cue: 'Pump it up on the beat', beats: 4, energy: 2, feel: 'hit',
-    keys: hitBack(P(['up', 'hip'], ['soft', 'out'], { hdN: -14, spS: 6 }), P(['chamber', 'hip'], ['bend', 'out'], { bob: -0.03, hdN: 0 })) },
+    keys: hitBack(P(['upFist', 'hip'], ['soft', 'out'], { hdN: -14, spS: 6 }), P(['chamber', 'hip'], ['bend', 'out'], { bob: -0.03, hdN: 0 })) },
   { id: 'sidePunch', name: 'Side Punches', cue: 'Punch out to the side', beats: 4, energy: 2, feel: 'hit',
     keys: alt(['jabSide', 'hiChamber'], ['lunge', 'lungeBent'], { rootX: -0.08, spS: -6, hdR: 45 }, { lElb: 40, bob: -0.02 }) },
   { id: 'pushFront', name: 'Push Forward', cue: 'Both palms — push!', beats: 4, energy: 2, feel: 'hit',

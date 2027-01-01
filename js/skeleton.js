@@ -1,3 +1,4 @@
+import { HAND_KEYS, HAND_REST } from './hands.js';
 // skeleton.js — semantic pose params -> joint positions (forward kinematics), no three.js dependency.
 // Figure faces +Z (toward camera). Figure's LEFT side is +X (screen right), so the dancer naturally
 // mirrors the player like a dance-game coach.
@@ -11,13 +12,15 @@ export const PARAMS = [
   'lLAbd', 'lLFlx', 'lKnee',                           // left leg: abduct out, flex forward (kick), knee bend
   'rLAbd', 'rLFlx', 'rKnee',
   'lLTw', 'rLTw',                                      // leg twist (turn-out: + = knee/foot rotate outward)
+  ...HAND_KEYS.flatMap(k => ['l' + k, 'r' + k]),       // hands (js/hands.js); only the avatars use these
 ];
 export const REST = {
   rootX: 0, rootZ: 0, yaw: 0, sway: 0, jump: 0, bob: 0, spF: 0, spS: 0, spT: 0, hdN: 0, hdT: 0, hdR: 0,
   lAbd: 10, lFlx: 0, lTw: 0, lElb: 15, rAbd: 10, rFlx: 0, rTw: 0, rElb: 15,
   lLAbd: 4, lLFlx: 0, lKnee: 4, rLAbd: 4, rLFlx: 0, rKnee: 4, lLTw: 0, rLTw: 0,
 };
-const SWAP = [['lAbd', 'rAbd'], ['lFlx', 'rFlx'], ['lTw', 'rTw'], ['lElb', 'rElb'], ['lLAbd', 'rLAbd'], ['lLFlx', 'rLFlx'], ['lKnee', 'rKnee'], ['lLTw', 'rLTw']];
+for (const k of HAND_KEYS) REST['l' + k] = REST['r' + k] = HAND_REST[k];
+const SWAP = [['lAbd', 'rAbd'], ['lFlx', 'rFlx'], ['lTw', 'rTw'], ['lElb', 'rElb'], ['lLAbd', 'rLAbd'], ['lLFlx', 'rLFlx'], ['lKnee', 'rKnee'], ['lLTw', 'rLTw'], ...HAND_KEYS.map(k => ['l' + k, 'r' + k])];
 const NEGATE = ['rootX', 'yaw', 'sway', 'spS', 'spT', 'hdT', 'hdR'];
 
 export function fullPose(partial) { return Object.assign({}, REST, partial); }

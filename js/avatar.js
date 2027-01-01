@@ -90,9 +90,25 @@ export class VrmDancer {
     // map: VRM bone -> [our rotation key, rest-alignment key]; order = parents before children
     this.map = [['hips', 'root'], ['spine', 's1'], ['chest', 's2'], ['upperChest', 's2'], ['neck', 'neck'], ['head', 'head']];
     for (const [s, side] of SIDES) this.map.push(
-      [side + 'Shoulder', s + 'Sh'], [side + 'UpperArm', s + 'UA', s + 'UA'], [side + 'LowerArm', s + 'LA', s + 'LA'], [side + 'Hand', s + 'LA', s + 'LA'],
+      [side + 'Shoulder', s + 'Sh'], [side + 'UpperArm', s + 'UA', s + 'UA'], [side + 'LowerArm', s + 'LA', s + 'LA'], [side + 'Hand', s + 'Hd', s + 'LA'],
       [side + 'UpperLeg', s + 'UL', s + 'UL'], [side + 'LowerLeg', s + 'LL', s + 'LL'], [side + 'Foot', s + 'Ft', s + 'Ft']);
     this.map = this.map.filter(([n]) => this.bone(n));
+    // fingers: curl each joint from its rest direction towards the palm (which faces down in the T-pose)
+    this.fingers = [];
+    for (const [s, side] of SIDES) {
+      const hand = this.bone(side + 'Hand'); if (!hand) continue;
+      const hq = hand.getWorldQuaternion(new THREE.Quaternion()).invert(), dirOf = (a, b) => b.sub(a).applyQuaternion(hq).normalize();
+      const down = new THREE.Vector3(0, -1, 0).applyQuaternion(hq), at = (n) => wp(side + n);
+      const across = at('IndexProximal') && at('LittleProximal') ? dirOf(at('IndexProximal'), at('LittleProximal')) : null;
+      for (const [f, spread] of [['Index', -1], ['Middle', -0.25], ['Ring', 0.5], ['Little', 1.2], ['Thumb', 0]]) {
+        const joints = (f === 'Thumb' ? ['Metacarpal', 'Proximal', 'Intermediate', 'Distal'] : ['Proximal', 'Intermediate', 'Distal']).map(j => side + f + j).filter(n => this.bone(n));
+        if (joints.length < 2) continue;
+        const dir = dirOf(wp(joints[0]), wp(joints[joints.length - 1]));
+        const to = f === 'Thumb' && across ? across.clone().addScaledVector(down, 0.9).normalize() : down;
+        const axis = dir.clone().cross(to).normalize();
+        joints.forEach((n, i) => this.fingers.push({ b: this.bone(n), s, f, i, axis, spreadAxis: across ? dir.clone().cross(across).normalize() : null, spread: i ? 0 : spread }));
+      }
+    }
     vrm.lookAt && (vrm.lookAt.target = this.camera);
     // spring-bone tuning for a dance game: VRoid skirts ship bouncy (drag 0.05, no gravity) and fly up on
     // every kick/turn. Make cloth heavy + damped; calm the bust jiggle too. Hair keeps its own settings.
@@ -113,6 +129,35 @@ export class VrmDancer {
     return m;
   }
 
+  /** Finger curl / spread, palm direction and wrist flex from the pose's hand params (js/hands.js). */
+  applyHands(pose, Q, J) {
+    const q = this._q, neutral = pose.old;
+    for (const j of this.fingers) {
+      let curl = neutral ? 0 : Math.max(0, Math.min(1, pose[j.s + 'Curl'] || 0));
+      if (j.f === 'Index') curl *= 1 - Math.max(0, Math.min(1, pose[j.s + 'Idx'] || 0));
+      const deg = j.f === 'Thumb' ? [22, 38, 45, 45][j.i] * curl : [78, 98, 62][j.i] * curl;
+      j.b.quaternion.setFromAxisAngle(j.axis, deg * Math.PI / 180);
+      if (j.spread && j.spreadAxis && !neutral) j.b.quaternion.premultiply(q.setFromAxisAngle(j.spreadAxis, j.spread * 11 * (pose[j.s + 'Spr'] || 0) * Math.PI / 180));
+    }
+    const v = this._v, inv = new THREE.Quaternion();
+    for (const s of ['l', 'r']) {
+      const sg = s === 'l' ? 1 : -1, fore = TQ(Q[s + 'LA']);
+      if (neutral) { Q[s + 'Hd'] = Q[s + 'LA']; continue; }
+      // forearm frame: -Y runs to the hand; the natural palm faces the body's midline (-X on the left arm)
+      v.set(-sg * (pose[s + 'Pm'] || 0), pose[s + 'Pu'] || 0, pose[s + 'Pf'] || 0).applyQuaternion(TQ(Q.s2)).applyQuaternion(inv.copy(fore).invert());
+      const len = Math.hypot(v.x, v.z), full = Math.min(1, Math.max(0, (len - 0.15) / 0.45));
+      let twist = len > 1e-4 ? Math.atan2(sg * v.z, -sg * v.x) : 0; // angle from the natural palm
+      twist = Math.max(-1.75, Math.min(1.75, twist)) * full;
+      const Y = new THREE.Vector3(0, 1, 0);
+      // skin: the forearm takes part of the twist, the wrist the rest
+      Q[s + 'LA'] = fore.clone().multiply(q.setFromAxisAngle(Y, twist * 0.5)).toArray();
+      // wrist flex bends about the axis across the palm
+      const hand = fore.clone().multiply(q.setFromAxisAngle(Y, twist));
+      hand.multiply(q.setFromAxisAngle(this._zAxis, -sg * (pose[s + 'WF'] || 0) * Math.PI / 180));
+      Q[s + 'Hd'] = hand.toArray();
+    }
+  }
+
   update(pose, color, dt) {
     if (!this.ready) return;
     this.t += dt;
@@ -129,6 +174,7 @@ export class VrmDancer {
       const elev = this.shrug * Math.pow(t, 1.4) * Math.PI / 180;
       Q[s + 'Sh'] = TQ(Q.s2).multiply(this._sq.setFromAxisAngle(this._zAxis, s === 'l' ? elev : -elev)).toArray();
     }
+    this.applyHands(pose, Q, J);
     // 1) rotations: world W = ours * R * sceneQ, local = parentWorld^-1 * W
     const W = new THREE.Quaternion();
     for (const [n, k, r] of this.map) {

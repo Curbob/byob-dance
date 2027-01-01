@@ -79,7 +79,7 @@ render();
 const t0 = performance.now();
 (function loop() {
   const b = (performance.now() - t0) / 500;
-  for (const [m, c] of live) if (c._vis !== false) drawPictogram(c.getContext('2d'), sampleMove(m, b % m.beats), 110, 130, '#ff66cc');
+  for (const [m, c] of live) if (c._vis !== false) drawPictogram(c.getContext('2d'), sampleMove(m, b % m.beats, false, 0.7), 110, 130, '#ff66cc');
   requestAnimationFrame(loop);
 })();
 window.__ready = true;

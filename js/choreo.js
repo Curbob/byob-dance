@@ -3,6 +3,7 @@
 import { MOVES, MOVE_BY_ID, sampleMove, LEVELS, stepsOf, armActivity, makeCombo } from './moves.js';
 import { lerpPose, mirrorPose, solve } from './skeleton.js';
 import { isDropped } from './curation.js';
+import { HAND_KEYS } from './hands.js';
 
 function rng(seed) { // mulberry32
   let a = seed >>> 0;
@@ -254,10 +255,9 @@ export function buildRoutine(an, seed = 1, opts = {}) {
     const d = Math.exp(-e.beats / ROOT_TAU);
     prevEnd = [s1.rootX + cx * d, s1.rootZ + cz * d];
   });
-  const lock = footLockTrack(R, an, nBeats);
   const usedGenres = [...new Set(POOL.filter(m => m.mocap).map(m => m.genre))];
   const combos = Object.fromEntries(POOL.filter(m => m.combo).map(m => [m.id, m.combo.map(x => x.id)]));
-  return { lock, gold: goldId, level: opts.level || 'normal', format: 'dance-routine/0.5', seed, phrases, timeline, genres: usedGenres, combos, source: opts.source || 'mix' };
+  return { gold: goldId, level: opts.level || 'normal', format: 'dance-routine/0.5', seed, phrases, timeline, genres: usedGenres, combos, source: opts.source || 'mix' };
 }
 
 /** Fractional beat position for a song time (extrapolates before first / after last beat). */
@@ -286,13 +286,13 @@ function withCarry(p, e, local) {
 /** Precomputed foot-lock: walk the routine in small steps; while a foot is planted, shift the root to cancel its
  *  horizontal motion (fixes mocap skating, crossfade slides, tempo-warp slide). Leaks back to 0 over ROOT_TAU beats. */
 const LOCK_STEP = 0.05;
-function footLockTrack(routine, an, nBeats) {
+function footLockTrack(routine, an, nBeats, mo) {
   const n = Math.ceil((nBeats + 2) / LOCK_STEP) + 1, X = new Float32Array(n), Z = new Float32Array(n);
   const tl = routine.timeline, leak = Math.exp(-LOCK_STEP / ROOT_TAU);
   const maxStep = 3.0 * LOCK_STEP; // m per step (~0.9 m/s at 120 BPM): faster = swinging, not planted
   let prev = null, cx = 0, cz = 0;
   for (let i = 0; i < n; i++) {
-    const b = i * LOCK_STEP, J = solve(rawBase(routine, an, b, entryAt(tl, b)));
+    const b = i * LOCK_STEP, J = solve(rawBase(routine, an, b, entryAt(tl, b), mo));
     cx *= leak; cz *= leak;
     if (prev) {
       let dx = 0, dz = 0, c = 0;
@@ -314,24 +314,49 @@ function lockAt(lock, b) {
   return [lock.x[i] + (lock.x[i + 1] - lock.x[i]) * u, lock.z[i] + (lock.z[i + 1] - lock.z[i]) * u];
 }
 
+/** Motion style: `old` = the first version's timing (kept for side-by-side comparison), `snap` 0..1. */
+const OLD = { old: true, snap: 0 };
+const motionOf = (opts) => opts.old ? OLD : { old: false, snap: Math.round((opts.snap ?? 0.7) * 20) / 20 };
+/** Foot-lock track for this motion style, built on first use (not part of the exported routine). */
+const LOCKS = new WeakMap();
+function lockFor(routine, an, mo) {
+  let m = LOCKS.get(routine); if (!m) LOCKS.set(routine, m = new Map());
+  const key = mo.old ? 'old' : mo.snap;
+  if (!m.has(key)) m.set(key, footLockTrack(routine, an, an.beats.length, mo));
+  return m.get(key);
+}
+
 /** Raw choreographed pose at fractional beat b (move sampling + crossfade + planted-foot fix), no polish. */
-function rawPose(routine, an, b) {
-  const tl = routine.timeline, idx = entryAt(tl, b);
-  const p = rawBase(routine, an, b, idx);
-  const [lx, lz] = lockAt(routine.lock, b); p.rootX += lx; p.rootZ += lz;
+function rawPose(routine, an, b, mo) {
+  const p = rawBase(routine, an, b, entryAt(routine.timeline, b), mo);
+  const [lx, lz] = lockAt(lockFor(routine, an, mo), b); p.rootX += lx; p.rootZ += lz;
   return p;
 }
-function rawBase(routine, an, b, idx) {
+const smooth = (u) => u * u * (3 - 2 * u);
+/** A plain repeat of a looping move just keeps looping: no blend needed. */
+const continues = (e, n) => e.moveId === n.moveId && e.mirror === n.mirror && !MOVE_BY_ID[e.moveId].mocap && e.beats % MOVE_BY_ID[e.moveId].beats === 0;
+/** 0..1 progress of the lead-in to the next entry. Reaches 1 exactly on the next entry's first beat. */
+function leadIn(tl, idx, b) {
+  const e = tl[idx], n = tl[idx + 1]; if (!n || continues(e, n)) return 0;
+  return smooth(Math.max(0, 1 - (n.beat - b) / Math.min(BLEND, e.beats / 2)));
+}
+function rawBase(routine, an, b, idx, mo) {
   const tl = routine.timeline;
   if (idx < 0) return sampleMove(MOVE_BY_ID.idle, b);
   if (b >= an.beats.length) return sampleMove(MOVE_BY_ID.finish, 3.5);
   const e = tl[idx], m = MOVE_BY_ID[e.moveId], local = b - e.beat;
-  let pose = withCarry(sampleMove(m, local, e.mirror), e, local);
-  const prev = tl[idx - 1];
-  if (prev && local < BLEND) { // also blend plain repeats: a non-looping mocap clip restarting would pop
-    const pp = withCarry(sampleMove(MOVE_BY_ID[prev.moveId], b - prev.beat, prev.mirror), prev, b - prev.beat);
-    const u = local / BLEND; pose = lerpPose(pp, pose, u * u * (3 - 2 * u));
+  let pose = withCarry(sampleMove(m, local, e.mirror, mo.snap), e, local);
+  if (mo.old) { // blends AFTER the downbeat, so every new move lands ~a quarter second late
+    const prev = tl[idx - 1];
+    if (prev && local < BLEND) {
+      const pp = withCarry(sampleMove(MOVE_BY_ID[prev.moveId], b - prev.beat, prev.mirror), prev, b - prev.beat);
+      pose = lerpPose(pp, pose, smooth(local / BLEND));
+    }
+    return pose;
   }
+  // leave the old move early, so the new move's first pose lands ON its beat
+  const u = leadIn(tl, idx, b);
+  if (u > 0) { const n = tl[idx + 1]; pose = lerpPose(pose, withCarry(sampleMove(MOVE_BY_ID[n.moveId], 0, n.mirror, mo.snap), n, 0), u); }
   return pose;
 }
 
@@ -345,20 +370,55 @@ const GROUPS = [
   [-0.12, ['hdN', 'hdT', 'hdR']],
 ];
 
-/** Pose + cue info for a fractional beat position. opts: {mirror, groove, overlap, tSec}. */
+// New timing: same idea, but shifted so the arms arrive ON the beat and the body gets there just before them.
+const handKeys = (s) => HAND_KEYS.map(k => s + k);
+const GROUPS_NEW = [
+  [0.07, GROUPS[0][1].concat('lLTw', 'rLTw')],
+  [0.05, GROUPS[1][1]],
+  [0.02, GROUPS[2][1]],
+  [-0.02, GROUPS[3][1].concat(handKeys('l'), handKeys('r'))],
+  [-0.05, GROUPS[4][1]],
+];
+/** Per-entry settings, blended through the lead-in so nothing jumps when one move hands over to the next. */
+function mixAt(routine, an, b, idx) {
+  const tl = routine.timeline, of = (e) => ({ mocap: MOVE_BY_ID[e.moveId].mocap ? 1 : 0, energy: e.seg >= 0 ? an.segments[e.seg].energy : 0.4,
+    boost: e.boost || 1, on: e.moveId === 'finish' ? 0 : 1 });
+  if (idx < 0) return { mocap: 0, energy: 0.4, boost: 1, on: 1 };
+  const a = of(tl[idx]), n = tl[idx + 1]; if (!n) return a;
+  const c = of(n), u = smooth(Math.max(0, 1 - (n.beat - b) / BLEND));
+  for (const k in a) a[k] += (c[k] - a[k]) * u;
+  return a;
+}
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/** Wrists trail the forearm (drag + follow-through). Mocap has no finger data, so open its hands as the arm extends. */
+function handMotion(pose, routine, an, b, mo, mocap) {
+  const d = 0.07, p0 = rawPose(routine, an, b - 0.05 - d, mo), p1 = rawPose(routine, an, b - 0.05 + d, mo);
+  for (const s of ['l', 'r']) {
+    const v = (p1[s + 'Elb'] - p0[s + 'Elb']) * 0.35 + (p1[s + 'Abd'] - p0[s + 'Abd']) * 0.2 + (p1[s + 'Flx'] - p0[s + 'Flx']) * 0.2;
+    pose[s + 'WF'] -= 28 * Math.tanh(v / 28);
+    if (mocap > 0) {
+      const ext = clamp((70 - pose[s + 'Elb']) / 60, 0, 1) * clamp((Math.max(Math.abs(pose[s + 'Abd']), Math.abs(pose[s + 'Flx'])) - 35) / 45, 0, 1);
+      pose[s + 'Curl'] += mocap * (0.45 - 0.4 * ext - pose[s + 'Curl']); pose[s + 'Spr'] += mocap * (0.1 + 0.4 * ext - pose[s + 'Spr']);
+    }
+  }
+}
+
+/** Pose + cue info for a fractional beat position. opts: {mirror, groove, overlap, tSec, old, snap}. */
 export function sampleRoutine(routine, an, b, opts = {}) {
   const tl = routine.timeline, idx = entryAt(tl, b), e = idx >= 0 ? tl[idx] : null;
-  const segE = e && e.seg >= 0 ? an.segments[e.seg].energy : 0.4;
-  const isMocap = !!(e && MOVE_BY_ID[e.moveId].mocap);
-  const overlap = (opts.overlap ?? 1) * (isMocap ? 0.3 : 1); // real motion already has overlapping action
+  const mo = motionOf(opts), isMocap = !!(e && MOVE_BY_ID[e.moveId].mocap);
+  const mx = mo.old ? { mocap: +isMocap, energy: e && e.seg >= 0 ? an.segments[e.seg].energy : 0.4, boost: e?.boost || 1, on: e && e.moveId === 'finish' ? 0 : 1 } : mixAt(routine, an, b, idx);
+  const segE = mx.energy, overlap = (opts.overlap ?? 1) * (1 - 0.7 * mx.mocap); // real motion already has overlapping action
   const pose = {};
-  for (const [dt, keys] of GROUPS) {
-    const p = rawPose(routine, an, b + dt * overlap);
+  for (const [dt, keys] of mo.old ? GROUPS : GROUPS_NEW) {
+    const p = rawPose(routine, an, b + dt * overlap, mo);
     for (const k of keys) pose[k] = p[k];
   }
-  const groove = (opts.groove ?? 1) * (isMocap ? 0.25 : 1) * (e && e.moveId === 'finish' ? 0 : 1) * (b >= an.beats.length - 0.5 ? 0 : 1);
+  if (!mo.old) handMotion(pose, routine, an, b, mo, mx.mocap);
+  const groove = (opts.groove ?? 1) * (1 - 0.75 * mx.mocap) * mx.on * (b >= an.beats.length - 0.5 ? 0 : 1);
   if (groove > 0) {
-    const amt = (0.35 + 0.65 * segE) * groove * (e?.boost || 1), ph = ((b % 1) + 1) % 1;
+    const amt = (0.35 + 0.65 * segE) * groove * mx.boost, ph = ((b % 1) + 1) % 1;
     // bounce: sharp drop on the beat, quick recovery (squared cosine is snappier than a sine)
     const bounce = Math.pow((Math.cos(2 * Math.PI * ph) + 1) / 2, 2);
     pose.lKnee += 14 * amt * bounce; pose.rKnee += 14 * amt * bounce;
@@ -373,17 +433,19 @@ export function sampleRoutine(routine, an, b, opts = {}) {
     const lOut = Math.abs(pose.lLAbd - 4) + Math.abs(pose.lLFlx), rOut = Math.abs(pose.rLAbd - 4) + Math.abs(pose.rLFlx);
     pose.rootX += 0.03 * Math.max(-1, Math.min(1, (rOut - lOut) / 30));
     // loose arms: relaxed arms get a little swing instead of hanging dead
-    if (!isMocap) for (const [s, sign] of [['l', 1], ['r', -1]]) {
-      if (pose[s + 'Abd'] < 40 && pose[s + 'Flx'] < 30) pose[s + 'Flx'] += 7 * amt * Math.sin(w) * sign;
+    if (!mo.old || !isMocap) for (const [s, sign] of [['l', 1], ['r', -1]]) {
+      const loose = mo.old ? +(pose[s + 'Abd'] < 40 && pose[s + 'Flx'] < 30) : clamp((48 - pose[s + 'Abd']) / 16, 0, 1) * clamp((38 - pose[s + 'Flx']) / 16, 0, 1) * (1 - mx.mocap);
+      pose[s + 'Flx'] += 7 * amt * Math.sin(w) * sign * loose;
     }
     // tiny organic drift so held poses don't look frozen
-    const T = b * 0.37;
-    pose.hdR += 3 * Math.sin(T * 2.1 + 1.3); pose.hdT += 2 * Math.sin(T * 1.7 + 0.4);
-    pose.lElb += 4 * Math.sin(T * 2.9); pose.rElb += 4 * Math.sin(T * 2.3 + 2);
+    const T = b * 0.37, dr = mo.old ? 1 : Math.min(1, groove);
+    pose.hdR += dr * 3 * Math.sin(T * 2.1 + 1.3); pose.hdT += dr * 2 * Math.sin(T * 1.7 + 0.4);
+    pose.lElb += dr * 4 * Math.sin(T * 2.9); pose.rElb += dr * 4 * Math.sin(T * 2.3 + 2);
   }
   pose.spF += 1.5 * Math.sin(2 * Math.PI * (opts.tSec ?? 0) / 3.6); // breathing
   const out = opts.mirror ? mirrorPose(pose) : pose;
   const upcoming = [];
   for (let k = Math.max(0, idx + 1); k < tl.length && upcoming.length < 10; k++) upcoming.push(tl[k]);
+  if (mo.old) out.old = true; // avatars keep the old stiff hands in comparison mode
   return { pose: out, entry: e, idx, upcoming, segIdx: e ? e.seg : -1 };
 }

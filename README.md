@@ -27,6 +27,12 @@ Open http://127.0.0.1:8742/ for the game or http://127.0.0.1:8742/moves.html for
 | `js/avatar.js` | puts the motion on a VRM avatar |
 | `tools/` | checks and build scripts |
 
+Motion controls: **Snap** sets how sharply the coach hits each pose, and **Motion** switches between the current timing and
+the first version for comparison (`N` key).
+
+`node tools/timing-check.mjs` checks that every new move lands on its beat. Most of the other checks also need a motion-capture
+file that isn't in this repo; the game itself runs fine without it, using the hand-made moves.
+
 The browser-based checks need `cd _npm && npm install` and Google Chrome.
 
 Songs should be 4/4 with a steady tempo. Bluetooth speakers add delay: use the A/V offset slider.

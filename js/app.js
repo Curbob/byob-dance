@@ -48,7 +48,7 @@ const PALETTE = ['#ff66cc', '#33ddff', '#ffcc33', '#88ff66', '#b388ff', '#ff8855
 const ROLE_NAME = { intro: 'Intro', verse: 'Verse', chorus: 'Chorus', bridge: 'Bridge', outro: 'Outro' };
 
 const S = { song: null, an: null, routine: null, playing: false, startAt: 0, offset: 0, src: null,
-  click: false, mirror: false, groove: 1, avOffset: 0, lastSeg: -2, nextClickBeat: 0, previewT: null };
+  click: false, mirror: false, groove: 1, snap: 0.7, avOffset: 0, lastSeg: -2, nextClickBeat: 0, previewT: null };
 
 // ---------- loading ----------
 const status = (s) => { $('status').textContent = s; };
@@ -163,6 +163,7 @@ const toggle = (btn, key) => { S[key] = !S[key]; $(btn).classList.toggle('on', S
 $('btnClick').onclick = () => toggle('btnClick', 'click');
 $('btnMirror').onclick = () => toggle('btnMirror', 'mirror');
 $('groove').oninput = (e) => { S.groove = +e.target.value; };
+$('snap').oninput = (e) => { S.snap = +e.target.value; };
 $('offset').oninput = (e) => { S.avOffset = +e.target.value; $('offsetVal').textContent = `${S.avOffset} ms`; };
 $('btnDebug').onclick = () => $('debug').classList.toggle('show');
 $('btnExport').onclick = () => {
@@ -179,6 +180,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'ArrowLeft' && S.song) seek(songTime() - 5);
   else if (e.key === 'c') $('btnClick').click();
   else if (e.key === 'm') $('btnMirror').click();
+  else if (e.key === 'n') { const m = $('motion'); m.value = m.value === 'new' ? 'old' : 'new'; showBanner(m.value + ' motion', '#ffffff'); }
   else if (e.key === 'd') $('btnDebug').click();
   else if (e.key === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 });
@@ -266,7 +268,7 @@ function frame() {
   scheduleClicks();
   const t = songTime(), an = S.an;
   const b = beatPosition(an.beats, t);
-  const s = sampleRoutine(S.routine, an, b, { mirror: S.mirror, groove: S.groove, tSec: t });
+  const s = sampleRoutine(S.routine, an, b, { mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', snap: S.snap });
   const labels = [...new Set(an.segments.map(x => x.label))];
   const seg = s.segIdx >= 0 ? an.segments[s.segIdx] : null;
   const color = seg ? PALETTE[labels.indexOf(seg.label) % PALETTE.length] : '#ff66cc';
@@ -303,6 +305,8 @@ async function boot() {
   await loadCuration();
   try { await loadMocap(); $('credit').textContent = `${MOCAP_INFO.count} mocap moves · ${MOCAP_INFO.attribution}`; }
   catch (e) { console.warn('mocap moves unavailable', e); $('source').value = 'hand'; }
+  if (q.get('motion')) $('motion').value = q.get('motion');
+  if (q.get('snap')) { S.snap = +q.get('snap'); $('snap').value = S.snap; }
   if (q.get('source')) $('source').value = q.get('source');
   if (q.get('style')) $('style').value = q.get('style');
   if (q.get('level')) $('level').value = q.get('level');
