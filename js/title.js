@@ -19,7 +19,7 @@ export function createTitle(game) {
     for (const f of sent) {
       try {
         if (f.size > MAX_BYTES) throw new Error('This file is too big to be a BYOB Dance challenge.'); const text = await f.text(), ch = unpack(text), id = await game.shaOf(new TextEncoder().encode(text)); let d = duels.find(x => x.id === id);
-        if (!d) { const rec = { id, text, added: Date.now() }, kept = await saveChallenge(rec); duels.unshift(d = { ...rec, ch }); if (!kept) told.push("This browser wouldn't save it, so it's only here until you close the page."); } told.push(`${ch.from} challenges you to ${ch.song.title}.`);
+        if (!d) { const rec = { id, text, added: Date.now() }, kept = await saveChallenge(rec); duels.unshift(d = { ...rec, ch }); if (!kept) told.push("This browser wouldn't save it, so it's only here until you close the page."); } told.push(ch.versus ? `${ch.from} answered ${ch.versus.from}'s challenge to ${ch.song.title}.` : `${ch.from} challenges you to ${ch.song.title}.`);
       } catch (e) { told.push(`${f.name}: ${e.message}`); }
     }
     if (sent.length) { say(told.join(' ')); draw(); if (!files.length) return; }
@@ -69,10 +69,12 @@ export function createTitle(game) {
   }
   function duelRow(d) {
     const c = d.ch, li = el('li', 'song duel'), go = el('button', 'go'), nm = el('span', 'nm'), rm = el('button', 'act', 'Remove'); go.type = rm.type = 'button'; li.dataset.id = d.id;
-    nm.append(el('b', '', `${c.from}: ${c.song.title}`), el('small', '', `${c.routine.level[0].toUpperCase() + c.routine.level.slice(1)} · ${d.result ? (d.result > c.points ? 'You won' : d.result < c.points ? 'Not beaten yet' : 'Tied') + ', your best ' + d.result.toLocaleString('en-US') : 'Not danced yet'}`));
-    const best = el('span', 'best'); best.append(el('i', '', '★'.repeat(c.stars)), el('i', 'off', '★'.repeat(5 - c.stars)), el('small', '', c.points.toLocaleString('en-US') + ' to beat')); go.append(nm, best, shape(c.an), el('span', 'num', fmt(c.song.duration)), el('span', 'num', Math.round(c.an.bpm) + ' BPM')); go.onclick = () => choose(d, li);
+    const v = c.versus, beat = (a, b) => (a.points === b.points ? 'A tie' : `${(a.points > b.points ? a : b).from} won`);
+    const more = el('button', 'act', v ? 'Dance' : 'Recap'); more.type = 'button'; more.onclick = () => choose(d, li, v ? undefined : 'recap'); more.setAttribute('aria-label', v ? `Dance against ${c.from}` : `Watch the recap of ${c.from}'s challenge`);
+    nm.append(el('b', '', v ? `${v.from} vs ${c.from}: ${c.song.title}` : `${c.from}: ${c.song.title}`), v ? el('small', '', `Watch the recap · ${beat(v, c)}, ${Math.max(v.points, c.points).toLocaleString('en-US')} to ${Math.min(v.points, c.points).toLocaleString('en-US')}${d.result ? ' · your rematch ' + d.result.toLocaleString('en-US') : ''}`) : el('small', '', `${c.routine.level[0].toUpperCase() + c.routine.level.slice(1)} · ${d.result ? (d.result > c.points ? 'You won' : d.result < c.points ? 'Not beaten yet' : 'Tied') + ', your best ' + d.result.toLocaleString('en-US') : 'Not danced yet'}`));
+    const best = el('span', 'best'); best.append(el('i', '', '★'.repeat(c.stars)), el('i', 'off', '★'.repeat(5 - c.stars)), el('small', '', c.points.toLocaleString('en-US') + ' to beat')); go.append(nm, best, shape(c.an), el('span', 'num', fmt(c.song.duration)), el('span', 'num', Math.round(c.an.bpm) + ' BPM')); go.onclick = () => choose(d, li, v ? 'recap' : undefined);
     rm.setAttribute('aria-label', `Remove ${c.from}'s challenge`); let arm = 0; rm.onclick = async () => { if (!arm) { rm.textContent = 'Really?'; rm.classList.add('arm'); arm = setTimeout(() => { arm = 0; rm.textContent = 'Remove'; rm.classList.remove('arm'); }, 3000); return; } clearTimeout(arm); try { await removeChallenge(d.id); duels = duels.filter(x => x !== d); draw(); say('Challenge removed.'); } catch (e) { say('Could not remove it: ' + e.message, true); } };
-    li.append(go, rm); return li;
+    li.append(go, ...(v || d.mine ? [more] : []), rm); return li;
   }
   function edit(s, li) {
     const f = el('form', 'edit'), t = el('input'), a = el('input'), ok = el('button', 'act', 'Save'), no = el('button', 'act', 'Cancel'); t.value = s.title; a.value = s.artist; t.maxLength = a.maxLength = 200; t.setAttribute('aria-label', 'Title'); a.setAttribute('aria-label', 'Artist'); a.placeholder = 'Artist'; no.type = 'button';
@@ -90,9 +92,9 @@ export function createTitle(game) {
   }
   $('find').oninput = draw; $('sort').onchange = draw;
 
-  async function choose(s, li) {
+  async function choose(s, li, how) {
     root.querySelectorAll('.opening').forEach(x => x.classList.remove('opening')); li.classList.add('opening'); openId = s.id; if (s.ch) s.title = `${s.ch.from}'s challenge`; say(`Opening ${s.title}…`);
-    try { const ok = await game.play(s, (t) => openId === s.id && say(t)); if (!ok) return; say(''); if (!s.starter && !s.ch) { s.played = Date.now(); s.plays = (s.plays || 0) + 1; updateSong(s.id, { played: s.played, plays: s.plays }).catch(() => {}); } }
+    try { const ok = await game.play(s, (t) => openId === s.id && say(t), how); if (!ok) return; say(''); if (!s.starter && !s.ch) { s.played = Date.now(); s.plays = (s.plays || 0) + 1; updateSong(s.id, { played: s.played, plays: s.plays }).catch(() => {}); } }
     catch (e) { say(`Could not open ${s.title}: ${e.message}`, true); } finally { li.classList.remove('opening'); }
   }
 

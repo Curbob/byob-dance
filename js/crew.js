@@ -5,7 +5,7 @@ import { sampleRoutine } from './choreo.js';
 import { lerpPose } from './skeleton.js';
 
 const SPOTS = [{ x: -1.3, z: -0.95, late: 0.03 }, { x: 1.3, z: -0.95, late: 0.05 }]; // a hair behind the coach, like real people
-const STRIDE = 0.5, $tag = document.getElementById('rivalTag');
+const STRIDE = 0.5, DUO_X = 0.95;
 const ease = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
 const mix = (a, b, u) => a + (b - a) * u;
 const turn = (a, b, u) => a + ((((b - a) % 360) + 540) % 360 - 180) * u;
@@ -71,21 +71,20 @@ export class Crew {
     // build their shaders now, not on the first chorus. (Not compileAsync: it polls materials that a coach change may dispose.)
     made.forEach(v => { v.visible = true; }); this.stage.renderer.compile(this.stage.scene, this.stage.camera); made.forEach(v => { v.visible = false; });
   }
-  /** A challenger on stage instead of the crew. r: { key, arms(t), name } or null to go back to the crew. */
-  async setRival(r, coachKey) {
-    this.rivalAsk = (this.rivalAsk || 0) + 1; const ask = this.rivalAsk; this.rival = null; this.rivalBody?.dispose(); this.rivalBody = null; $tag.hidden = true; if (!r) return;
-    const all = Object.keys(AVATARS).filter(k => AVATARS[k].group === 'dancer'), key = r.key === coachKey ? all.find(k => k !== coachKey) : r.key; this.rival = r; $tag.textContent = r.name; this.hide(); // never the coach's twin
-    const v = new VrmDancer(this.stage.scene, this.stage.camera); v.noTrails = true; v.visible = false;
-    try { await v.load(AVATARS[key].file); v.applyNeonLook(); v.dim(0.8); } catch (e) { console.warn('challenger unavailable', e); v.dispose(); return; }
-    if (ask !== this.rivalAsk) return v.dispose(); this.rivalBody = v; this.fresh = true;
+  /** The recap: two players on stage instead of coach and crew. two: [{ key, arms(t) }, ...] or null to go back. */
+  async setDuo(two) {
+    const ask = this.duoAsk = (this.duoAsk || 0) + 1; this.bodies?.forEach(v => v.dispose()); this.bodies = null; this.duo = two; if (!two) return; this.hide();
+    const all = Object.keys(AVATARS).filter(k => AVATARS[k].group === 'dancer'), keys = [two[0].key, two[1].key]; if (keys[0] === keys[1]) keys[1] = all.find(k => k !== keys[0]); // never twins
+    const made = []; try { for (const k of keys) { const v = new VrmDancer(this.stage.scene, this.stage.camera); made.push(v); v.noTrails = true; v.visible = false; await v.load(AVATARS[k].file); v.applyNeonLook(); } } catch (e) { made.forEach(v => v.dispose()); throw e; }
+    if (ask !== this.duoAsk) return made.forEach(v => v.dispose()); this.bodies = made; this.fresh = true;
   }
-  updateRival(show, color, dt) {
-    const v = this.rivalBody, cam = this.stage.camera; for (const m of this.members) m.visible = false;
-    if (!v || !show || cam.aspect <= 1) { if (v) v.visible = false; $tag.hidden = true; this.present *= 0.9; return []; }
-    const pose = shifted(sampleRoutine(show.routine, show.an, show.b, show.opts).pose, -1.2, -0.55); pose.arms = this.rival.arms(show.opts.tSec);
-    v.visible = true; v.update(pose, color, dt); if (this.fresh) { v.vrm.springBoneManager?.reset?.(); this.fresh = false; } this.present += (1 - this.present) * (1 - Math.exp(-dt * 2.2)); this.lastPose = [pose];
-    const h = v.bone('head')?.getWorldPosition(new THREE.Vector3()); if (h) { h.y += 0.36; h.project(cam); $tag.hidden = false; $tag.style.transform = `translate(-50%, -100%) translate(${((h.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - h.y) / 2 * innerHeight).toFixed(1)}px)`; }
-    const F = pose.feet; return F ? ['l', 'r'].map(s => [F[s].x, F[s].lift + Math.max(0, pose.jump || 0), F[s].z + 0.05]) : [];
+  updateDuo(show, color, dt) {
+    const feet = []; this.heads = null; this.present *= 0.9; if (!this.bodies || !show) return feet; const cam = this.stage.camera; this.heads = []; this.lastPose = [];
+    this.bodies.forEach((v, i) => {
+      const pose = shifted(sampleRoutine(show.routine, show.an, show.b, show.opts).pose, i ? DUO_X : -DUO_X, 0); pose.arms = this.duo[i].arms(show.opts.tSec); v.visible = true; v.update(pose, color, dt); if (this.fresh) v.vrm.springBoneManager?.reset?.(); this.lastPose[i] = pose;
+      const h = new THREE.Vector3(i ? DUO_X : -DUO_X, 2.32, 0).project(cam); this.heads.push([(h.x + 1) / 2, (1 - h.y) / 2]); // labels stay put rather than bounce with the head
+      if (pose.feet) for (const s of ['l', 'r']) feet.push([pose.feet[s].x, pose.feet[s].lift + Math.max(0, pose.jump || 0), pose.feet[s].z + 0.05]);
+    }); this.fresh = false; return feet;
   }
   /** x just outside the picture at the crew's depth, and how many beats the walk takes. */
   wings() {
@@ -94,7 +93,7 @@ export class Crew {
   }
   /** show: { routine, an, b, opts }. Returns the floor-shadow positions of whoever is on stage. */
   update(show, color, dt, full = true) {
-    if (this.rival) return this.updateRival(show, color, dt); if (!full) show = null;
+    if (this.duo) return this.updateDuo(show, color, dt); if (!full) show = null;
     const feet = [], ready = this.on && show && this.members.length === 2 && this.stage.camera.aspect > 1.2;
     if (!ready) { this.hide(); return feet; }
     // the walk is measured once per song and window shape, so it doesn't change under someone's feet

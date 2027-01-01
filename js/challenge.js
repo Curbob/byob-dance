@@ -23,14 +23,15 @@ function trackArms(samples, duration, lag) {
   }
   return out;
 }
-/** d: { from, dancer, level, pace, song: { title, sha, starter, duration }, an, timeline, mirror, print, samples, lag, moves: [{ index, points }], points } */
+const player = (d, arms) => ({ from: cleanName(d.from) || 'A friend', dancer: d.dancer, mirror: !!d.mirror, points: Math.round(d.points), moves: d.moves.map(m => [m.index, +m.points.toFixed(1)]), arms: b64(new Uint8Array(arms.buffer)) });
+/** An answer to a challenge also holds the challenger's dance (versus), moved onto the answering player's copy of the song. d: { from, dancer, level, pace, song: { title, sha, starter, duration }, an, timeline, mirror, print, samples, lag, moves: [{ index, points }], points } */
 export function pack(d) {
   const ms = (t) => Math.round(t * 1000);
-  return JSON.stringify({ format: FORMAT, from: cleanName(d.from) || 'A friend', dancer: d.dancer, level: d.level, pace: d.pace, mirror: !!d.mirror,
+  return JSON.stringify({ format: FORMAT, level: d.level, pace: d.pace, ...player(d, trackArms(d.samples, d.song.duration, d.lag || 0)),
     song: { title: cleanName(d.song.title, 120), sha: d.song.sha, starter: d.song.starter || null, duration: +d.song.duration.toFixed(3), print: b64(d.print) },
     grid: { bpm: +d.an.bpm.toFixed(3), beats: d.an.beats.map(ms), bars: d.an.bars.map(b => b.beatIdx), sections: d.an.segments.map(s => [ms(s.start), ms(s.end), s.startBar, s.endBar, s.label, s.role, +(+s.energy).toFixed(3)]) },
     dance: d.timeline.map(e => [e.beat, e.beats, e.moveId, e.mirror ? 1 : 0, e.seg, e.gold ? 1 : 0, e.combo ? [e.combo, e.comboName, e.start ? 1 : 0] : 0]),
-    points: Math.round(d.points), moves: d.moves.map(m => [m.index, +m.points.toFixed(1)]), arms: b64(new Uint8Array(trackArms(d.samples, d.song.duration, d.lag || 0).buffer)) });
+    versus: d.versus ? player({ ...d.versus, moves: [...d.versus.worth].map(([index, points]) => ({ index, points })) }, trackArms(Array.from({ length: Math.ceil(d.song.duration * HZ) + 1 }, (_, i) => ({ t: i / HZ, arms: armsAt(d.versus, i / HZ - d.versus.offset) })), d.song.duration, 0)) : undefined });
 }
 
 export const missingMoves = (timeline) => timeline.some(e => { const m = MOVES.find(x => x.id === e.moveId); return !m || m.mocap; }); // motion capture can't leave this computer
@@ -57,10 +58,14 @@ export function unpack(text) {
     const o = { beat, beats: n, moveId: id, mirror: !!int(mir, 0, 1), seg: int(seg, -5, segments.length - 1) }; if (int(gold, 0, 1)) o.gold = true;
     if (combo !== 0) { list(combo, 3, 3); o.combo = word(combo[0], 120); o.comboName = word(combo[1], 120); if (int(combo[2], 0, 1)) o.start = true; } return o;
   });
-  const points = int(j.points, 0, MAX_POINTS), worth = new Map(); let sum = 0; for (const m of list(j.moves, 0, timeline.length)) { list(m, 2, 2); const i = int(m[0], 0, timeline.length - 1); need(!worth.has(i)); worth.set(i, num(m[1], 0, MAX_POINTS)); sum += m[1]; } need(sum <= MAX_POINTS + 5);
-  const arms = bytes(j.arms, 1300 * HZ * 8 + 64); need(arms.length % 8 === 0 && arms.length >= 8); const print = bytes(S.print, 1300 * 100 + 100); need(print.length > 500);
+  const dancerOf = (p) => { // one player's dance
+    need(p && typeof p === 'object'); const points = int(p.points, 0, MAX_POINTS), worth = new Map(); let sum = 0; for (const m of list(p.moves, 0, timeline.length)) { list(m, 2, 2); const i = int(m[0], 0, timeline.length - 1); need(!worth.has(i)); worth.set(i, num(m[1], 0, MAX_POINTS)); sum += m[1]; } need(sum <= MAX_POINTS + 5);
+    const arms = bytes(p.arms, 1300 * HZ * 8 + 64); need(arms.length % 8 === 0 && arms.length >= 8);
+    return { from: cleanName(word(p.from, 200)) || 'A friend', dancer: DANCERS.includes(p.dancer) ? p.dancer : 'mh_jay', mirror: p.mirror === true, points, stars: starsFor(points), worth, arms: new Int8Array(arms.buffer) };
+  };
+  const print = bytes(S.print, 1300 * 100 + 100); need(print.length > 500);
   need(LEVELS.includes(j.level));
-  return { from: cleanName(word(j.from, 200)) || 'A friend', dancer: DANCERS.includes(j.dancer) ? j.dancer : 'mh_jay', mirror: j.mirror === true, points, stars: starsFor(points), worth, arms: new Int8Array(arms.buffer), print,
+  return { ...dancerOf(j), versus: j.versus == null ? null : dancerOf(j.versus), print,
     song: { title: word(S.title, 120) || 'a song', sha: typeof S.sha === 'string' && /^[0-9a-f]{64}$/.test(S.sha) ? S.sha : '', starter: typeof S.starter === 'string' ? S.starter.slice(0, 120) : '', duration },
     an: { version: 'challenge', method: 'from the challenge', bpm: num(G.bpm, 30, 320), beats, bars: bars.map((b, i) => ({ beatIdx: b, start: at(i), end: at(i + 1) })), segments, timings: {}, downbeatPhase: bars[0] % 4 },
     routine: { format: 'dance-routine/0.6', phrasing: 'combo', pace: j.pace === 'held' ? 'held' : 'quick', level: j.level, seed: 0, phrases: {}, genres: [], combos: [], source: 'hand', gold: timeline.find(e => e.gold)?.moveId || null, timeline } };

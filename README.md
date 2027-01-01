@@ -33,6 +33,7 @@ Open http://127.0.0.1:8742/ for the game (add songs once; they stay in your list
 | `js/title.js`, `js/library.js` | front page, and the song list kept in your browser (IndexedDB) |
 | `js/camera.js`, `js/tracker.worker.js` | webcam in, joint positions out; frames are read and thrown away |
 | `js/camplay.js`, `js/score.js` | Play mode: camera check, live feedback, result; the scoring maths, points and stars |
+| `js/recap.js` | both players side by side after a challenge |
 | `js/challenge.js`, `js/match.js` | challenge files (made and strictly checked), and lining up two copies of a song |
 | `js/best.js` | best score per song and level, kept in your browser |
 | `js/crew.js` | backup dancers: who joins, when, and the walk on and off |
@@ -65,8 +66,10 @@ it contact the address it was loaded from. Browsers allow the camera only on `ht
 ## Challenge a friend
 
 After a dance in Play, **Challenge a friend** saves a small `.byob` file: the routine, how your arms moved, and your score.
-No music, no pictures. Your friend drops it on their song page and dances the same routine next to a dancer who copies your
-arms. They need this game and their own copy of the same recording; a different bitrate or a bit of extra silence is fine.
+No music, no pictures. Your friend drops it on their song page and dances
+the same routine with the coach, racing your score. Then they can watch a recap: both of you side by side, each dancer
+copying that player's real arms (legs follow the routine, since only arms are tracked). Their answer is a file too, with
+both dances in it, so you can watch the same recap. They need this game and their own copy of the same recording; a different bitrate or a bit of extra silence is fine.
 Scores come from each player's own computer, so this is for friends, not for leaderboards.
 
 ## Checks
