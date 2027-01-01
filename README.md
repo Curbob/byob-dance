@@ -32,7 +32,8 @@ Open http://127.0.0.1:8742/ for the game (add songs once; they stay in your list
 | `js/avatar.js` | puts the motion on a VRM avatar; keeps skirt and hair outside the limbs |
 | `js/title.js`, `js/library.js` | front page, and the song list kept in your browser (IndexedDB) |
 | `js/camera.js`, `js/tracker.worker.js` | webcam in, joint positions out; frames are read and thrown away |
-| `js/camplay.js`, `js/score.js` | Play mode: camera check, live feedback, result; the scoring maths |
+| `js/camplay.js`, `js/score.js` | Play mode: camera check, live feedback, result; the scoring maths, points and stars |
+| `js/best.js` | best score per song and level, kept in your browser |
 | `js/crew.js` | backup dancers: who joins, when, and the walk on and off |
 | `js/stageset.js` | the set: LED wall, neon arches, floor and confetti, driven by the song |
 | `tools/` | checks and build scripts |
@@ -54,7 +55,8 @@ moves (AIST Dance DB). The game notices it's missing and uses the hand-made move
 ## Practice and Play
 
 **Practice** needs no camera. **Play** uses a webcam to follow your arms and scores how well they match the coach (legs
-aren't scored yet). It measures how far behind the coach you run, including the camera's own delay, and allows for it. Stand far enough back that your head, hips and raised hands fit in the picture, one person at a time.
+aren't scored yet). A song is worth up to 10,000 points and five stars, Star Moves count triple, and your best for each
+song and level is kept in your browser. It measures how far behind the coach you run, including the camera's own delay, and allows for it. Stand far enough back that your head, hips and raised hands fit in the picture, one person at a time.
 
 The camera picture never leaves your computer. Body tracking is a copy of Google's MediaPipe that runs in your browser,
 with its usage reporting to Google removed (see `vendor/mediapipe/README.md`), and the page's security policy only lets

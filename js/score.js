@@ -73,3 +73,19 @@ export function total(moves) {
   return { score: W ? M.reduce((a, m) => a + m.res.score * m.res.weight, 0) / W : 0, l: avg('l'), r: avg('r'), moves: M.length, unseen: moves.length - M.length,
     counts: Object.fromEntries(RATINGS.map(([n]) => [n, M.filter(m => m.res.weight > 0.1 && rate(m.res.score) === n).length])) };
 }
+
+// ---- points and stars: a whole song is worth MAX_POINTS, shared out by how much each move asks of the arms
+export const MAX_POINTS = 10000, STAR_MOVE = 3, STAR_AT = [0.25, 0.4, 0.55, 0.7, 0.85].map(x => x * MAX_POINTS);
+/** How much a move asks of the arms, 0..1, from the coach alone (so a song's total is known before anyone dances). */
+export function moveWeight(from, to, coachAt) {
+  let e = 0, n = 0; for (let t = from + 0.05; t < to; t += 0.1) { const c = coachAt(t); e += err2(REST.l, c.l) + err2(REST.r, c.r); n++; } return n ? Math.min(1, e / n / 0.5) : 0;
+}
+/** moves: [{ from, to, gold }] -> what each is worth in points; adds up to MAX_POINTS. */
+export function shareOut(moves, coachAt) {
+  const w = moves.map(m => moveWeight(m.from, m.to, coachAt) * (m.gold ? STAR_MOVE : 1)), sum = w.reduce((a, b) => a + b, 0); return w.map(x => (sum ? MAX_POINTS * x / sum : 0));
+}
+/** moves: [{ worth, res }]. Not seen = no points. */
+export const pointsOf = (moves) => moves.reduce((a, m) => a + (m.res ? m.res.score * m.worth : 0), 0);
+export const starsFor = (p) => STAR_AT.filter(x => p >= x - 0.5).length;
+/** How full star i (0..4) is, 0..1. */
+export const starFill = (p, i) => { const a = i ? STAR_AT[i - 1] : 0; return Math.max(0, Math.min(1, (p - a) / (STAR_AT[i] - a))); };

@@ -11,6 +11,7 @@ import { Crew } from './crew.js';
 import { createTitle } from './title.js';
 import { getAudio } from './library.js';
 import { createCamPlay } from './camplay.js';
+import { getBest, forget } from './best.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('stage')); window.__stage = stage;
@@ -75,7 +76,7 @@ async function loadSong(name, ab, sub = '', saved = null, say = () => {}) {
   if (ask !== openAsk) return false;
   if (!saved && r.key) try { localStorage.setItem(r.key, JSON.stringify(r.an)); } catch (_) { /* quota: fine, just don't cache */ }
   S.seed = parseInt(r.sha.slice(0, 8), 16); S.lastSeg = -2; S.lastGold = null;
-  S.song = { name, sub, sha: r.sha, buffer: r.buffer, duration: r.buffer.duration };
+  S.song = { name, sub, sha: r.sha, key: r.sha, buffer: r.buffer, duration: r.buffer.duration };
   S.an = r.an; rebuild();
   title.hide(); drawTimelineBase(); castCrew(); wakeUI();
   return true;
@@ -85,11 +86,11 @@ let manifest = [];
 async function loadSample(file, say) {
   const m = manifest.find(x => x.file === file); if (!m) return false;
   const r = await fetch('music/' + encodeURIComponent(m.file)); if (!r.ok) throw new Error('the file is missing');
-  return loadSong(m.title, await r.arrayBuffer(), m.credit, null, say);
+  const ok = await loadSong(m.title, await r.arrayBuffer(), m.credit, null, say); if (ok) S.song.key = 'starter:' + m.file; return ok;
 }
 // ---------- front page ----------
 const title = createTitle({
-  analyse, home: leaveDance, shaOf: sha256Hex, starters: () => manifest.filter(m => !m.truth),
+  analyse, home: leaveDance, forget, best: (s) => getBest(s.starter ? 'starter:' + s.starter : s.id, $('level').value), shaOf: sha256Hex, starters: () => manifest.filter(m => !m.truth),
   async play(s, say) {
     audioCtx.resume(); const ask = openAsk; // (called from a click, so the browser lets us start sound)
     const ok = s.starter ? await loadSample(s.starter, say) : await getAudio(s.id).then(ab => ask === openAsk && loadSong(s.title, ab, s.artist || 'your song', s, say));
@@ -119,7 +120,7 @@ $('btnNew').onclick = leaveDance;
 
 // ---------- play with the camera ----------
 const danceOpts = (t) => ({ mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', steps: $('motion').value === 'new', snap: S.snap });
-const camPlay = createCamPlay({ S, songTime: () => songTime(), play: () => play(), stop: () => stop(), rewind: () => { stop(); S.offset = 0; }, fps: () => fps, leave: () => leaveDance(),
+const camPlay = createCamPlay({ S, songTime: () => songTime(), play: () => play(), stop: () => stop(), rewind: () => { stop(); S.offset = 0; }, fps: () => fps, celebrate: () => { if (stage.full) stage.set.burst(110, ['#ffd54a', '#fff2b0', '#ffae00']); }, leave: () => leaveDance(),
   poseAt: (t) => sampleRoutine(S.routine, S.an, beatPosition(S.an.beats, t), danceOpts(t)).pose,
   timeOf: (b) => { const B = S.an.beats, i = Math.max(0, Math.min(B.length - 2, Math.floor(b))); return B[i] + (b - i) * (B[i + 1] - B[i]); } });
 window.__cam = camPlay;

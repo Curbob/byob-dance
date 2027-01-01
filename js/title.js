@@ -47,12 +47,13 @@ export function createTitle(game) {
   function row(s, mine) {
     const li = el('li', 'song'); li.dataset.id = s.id;
     const go = el('button', 'go'); go.type = 'button'; const nm = el('span', 'nm'); nm.append(el('b', '', s.title), el('small', '', s.artist || (mine ? 'Unknown artist' : ''))); if (s.temp) nm.lastChild.textContent += ' · not saved';
-    go.append(nm, shape(s.an), el('span', 'num', s.duration ? fmt(s.duration) : ''), el('span', 'num', s.bpm ? Math.round(s.bpm) + ' BPM' : '')); go.onclick = () => choose(s, li); li.append(go);
+    const b = game.best(s), best = el('span', 'best'); if (b) { best.append(el('i', '', '★'.repeat(b.stars)), el('i', 'off', '★'.repeat(5 - b.stars)), el('small', '', b.points.toLocaleString('en-US'))); best.setAttribute('aria-label', `Best: ${b.stars} stars, ${b.points} points`); best.title = 'Your best at this level'; }
+    go.append(nm, best, shape(s.an), el('span', 'num', s.duration ? fmt(s.duration) : ''), el('span', 'num', s.bpm ? Math.round(s.bpm) + ' BPM' : '')); go.onclick = () => choose(s, li); li.append(go);
     if (mine) {
       const ed = el('button', 'act', 'Rename'), rm = el('button', 'act', 'Remove'); ed.type = rm.type = 'button'; ed.setAttribute('aria-label', 'Rename ' + s.title); rm.setAttribute('aria-label', 'Remove ' + s.title);
       ed.onclick = () => edit(s, li); let arm = 0; rm.onclick = async () => {
         if (!arm) { rm.textContent = 'Really?'; rm.classList.add('arm'); arm = setTimeout(() => { arm = 0; rm.textContent = 'Remove'; rm.classList.remove('arm'); }, 3000); return; }
-        clearTimeout(arm); try { await removeSong(s.id); songs = songs.filter(x => x !== s); draw(); say(`Removed ${s.title}.`); $('addSongs').focus(); } catch (e) { say('Could not remove it: ' + e.message, true); } };
+        clearTimeout(arm); try { await removeSong(s.id); game.forget(s.id); songs = songs.filter(x => x !== s); draw(); say(`Removed ${s.title}.`); $('addSongs').focus(); } catch (e) { say('Could not remove it: ' + e.message, true); } };
       li.append(ed, rm);
     }
     return li;
@@ -91,5 +92,5 @@ export function createTitle(game) {
   const isOpen = () => !root.classList.contains('hidden');
   function show() { root.classList.remove('hidden'); document.body.classList.add('titling'); paints.forEach(f => f()); draw(); }
   function hide() { root.classList.add('hidden'); document.body.classList.remove('titling'); }
-  return { show, hide, isOpen, say, get mode() { return mode; }, async start() { songs = await listSongs(); paints.push(choices('pickCoach', $('coach'), v => v !== 'file'), choices('pickLevel', $('level'), () => true)); draw(); } };
+  return { show, hide, isOpen, say, get mode() { return mode; }, async start() { songs = await listSongs(); paints.push(choices('pickCoach', $('coach'), v => v !== 'file'), choices('pickLevel', $('level'), () => true)); $('level').addEventListener('change', () => isOpen() && draw()); draw(); } };
 }
