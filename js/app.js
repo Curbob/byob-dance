@@ -25,19 +25,23 @@ async function setCoach(v, buf = null) {
     stage.dancer.group.visible = false; neonCoach.visible = false; vrmCoach.visible = true; stage.coach = vrmCoach; stage.setLook(jd ? 'jd' : 'vrm');
     window.__coach = { ok: true, name: meta?.name || meta?.title, license: meta?.licenseName || meta?.licenseUrl };
     status?.('');
-  } catch (e) { console.error('coach load failed', e); window.__coach = { ok: false, err: String(e) }; $('coach').value = 'toon'; useToon(); status?.('Avatar failed to load: ' + e.message); }
+  } catch (e) { console.error('coach load failed', e); window.__coach = { ok: false, err: String(e) }; pickCoach('toon'); useToon(); status?.('Avatar failed to load: ' + e.message); }
 }
-{ // coach menu from the avatar list, grouped
-  const sel = $('coach'), grp = (label) => { const g = document.createElement('optgroup'); g.label = label; sel.appendChild(g); return g; };
-  const gs = { n: grp('Coach'), d: grp('Dancers'), f: grp('Anime — women'), m: grp('Anime — men'), o: grp('Other') };
-  gs.n.appendChild(new Option('Neon dancer', 'neon'));
-  for (const [k, a] of Object.entries(AVATARS)) gs[a.group === 'dancer' ? 'd' : a.sex].appendChild(new Option(a.name, k));
-  if (!gs.d.children.length) gs.d.remove();
-  // the extra avatars are optional downloads: hide the ones that aren't in this copy
-  for (const [k, a] of Object.entries(AVATARS)) if (a.group !== 'dancer') fetch(a.file, { method: 'HEAD' }).then(r => r.ok || Promise.reject()).catch(() => { sel.querySelector(`option[value="${k}"]`)?.remove(); for (const g of [gs.f, gs.m]) if (!g.children.length) g.remove(); });
+// Coach menu: our four dancers. The earlier coaches (neon and toon figures, anime avatars) still work but stay out of the
+// menu; ?coaches=all brings them back, and ?coach=<key> opens one directly.
+const ALL_COACHES = { ...Object.fromEntries(Object.entries(AVATARS).map(([k, a]) => [k, a.name])), neon: 'Neon dancer', toon: 'Toon (procedural)' };
+function pickCoach(v) { // select a coach in the menu, adding it first if it's one of the hidden ones
+  const sel = $('coach'); if (!ALL_COACHES[v]) v = 'mh_lena';
+  if (![...sel.options].some(o => o.value === v)) sel.insertBefore(new Option(ALL_COACHES[v], v), sel.lastElementChild);
+  sel.value = v; return v;
+}
+{
+  const sel = $('coach'), all = new URLSearchParams(location.search).get('coaches') === 'all';
+  const keys = Object.keys(AVATARS).filter(k => AVATARS[k].group === 'dancer').sort((a, b) => (b === 'mh_lena') - (a === 'mh_lena'));
+  for (const k of all ? [...keys, ...Object.keys(ALL_COACHES).filter(k => !keys.includes(k))] : keys) sel.appendChild(new Option(ALL_COACHES[k], k));
+  sel.appendChild(new Option('Load your own .vrm…', 'file'));
   // Essentia.js (AGPL) is a dev-only comparison and isn't shipped
   fetch('vendor/essentia-wasm.web.js', { method: 'HEAD' }).then(r => r.ok || Promise.reject()).catch(() => { $('method').closest('.row').style.display = 'none'; });
-  gs.o.appendChild(new Option('Toon (procedural)', 'toon')); gs.o.appendChild(new Option('Load your own .vrm…', 'file'));
 }
 $('coach').onchange = () => { if ($('coach').value === 'file') $('vrmFile').click(); else setCoach($('coach').value); };
 $('jdLook').onchange = () => { const v = $('coach').value; if (v !== 'neon' && v !== 'toon' && v !== 'file') setCoach(v); };
@@ -339,9 +343,9 @@ async function boot() {
   if (q.get('style')) $('style').value = q.get('style');
   if (q.get('phrasing')) $('phrasing').value = q.get('phrasing');
   if (q.get('level')) $('level').value = q.get('level');
-  if (q.get('coach')) $('coach').value = q.get('coach'); else if (AVATARS.mh_lena) $('coach').value = 'mh_lena';
+  pickCoach(q.get('coach') || 'mh_lena');
   await setCoach($('coach').value);
-  $('credit').textContent += ' · Coach avatars: MakeHuman/MPFB2-based dancers (CC0) and VRoid Project β sample models (pixiv Inc., CC0)';
+  $('credit').textContent += ' · Coach avatars: made with MakeHuman/MPFB2 (CC0)';
   if (q.get('method')) $('method').value = q.get('method');
   if (q.get('sample')) {
     await loadSample(q.get('sample'));

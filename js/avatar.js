@@ -140,7 +140,7 @@ export class VrmDancer {
       const out = wp(bones[0]).sub(wp(hips)).setY(0).normalize().applyQuaternion(hq); // which way this strip of skirt faces, in hip space
       // the chain ends one bone length past its last joint
       const tip = new THREE.Object3D(); tip.position.copy(last.position); last.add(tip);
-      this.soft.push({ bones: [...bones, tip], skirt, out, caps: skirt ? legs : [[H('neck'), H('head'), 0.13, 0.15], [H('leftUpperArm'), H('leftLowerArm'), 0.125, 0.11], [H('upperChest') || H('chest'), H('neck'), 0.17, 0.13]] });
+      this.soft.push({ bones: [...bones, tip], skirt, out, caps: skirt ? legs : [[H('neck'), H('head'), 0.13, 0.15], [H('leftUpperArm'), H('leftLowerArm'), 0.125, 0.11], [H('upperChest') || H('chest'), H('neck'), 0.17, 0.13], [H('rightUpperArm'), H('rightLowerArm'), 0.125, 0.11], [H('hips'), H('upperChest') || H('chest'), 0.16, 0.17]] });
     }
     this.hipsRaw = hips; this.faceQ = new THREE.Quaternion(); this.hipsFaceInv = hq ? hq.clone() : new THREE.Quaternion();
   }

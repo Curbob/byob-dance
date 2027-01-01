@@ -4,6 +4,7 @@
 a routine for it, and a 3D coach dances it with cue cards. There is no score and no webcam, so nothing to get wrong.
 
 Your music never leaves your browser. There is no server side and there are no accounts or API keys.
+No AI service is involved either: the routines are built by ordinary code in your browser.
 
 Early prototype: expect rough edges.
 
@@ -38,7 +39,8 @@ them back. In the move library, set Source to "8-count combos" to watch each one
 
 ## What you get from a download
 
-The whole game: song analysis, routines, every avatar, the sample songs, and all the hand-made moves and combos. One
+The whole game: song analysis, routines, every avatar, the sample songs, and all the hand-made moves and combos. The
+menu shows our four dancers; add `?coaches=all` to the address for the earlier anime, neon and toon ones. One
 thing the author uses locally is left out because its licence doesn't allow sharing it: a set of motion-capture test
 moves (AIST Dance DB). The game notices it's missing and uses the hand-made moves. You can load your own `.vrm` avatar.
 

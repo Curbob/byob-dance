@@ -24,11 +24,14 @@ def C(h):  # sRGB hex -> linear rgb
 CHARS = {
   'mh_jay': dict(name='Jay', sex='m', macro=dict(gender=1.0, age=0.45, muscle=0.75, weight=0.45, height=0.5, proportions=1.0,
                  race=dict(african=1.0, asian=0.0, caucasian=0.0)),
-                 skin='#5a3825', hair=('crop', '#1a1410'), iris='#3a2416', shoes='#7dff3a',
+                 skin='#5a3825', hair=('locs', '#3a1c9c', '#ffe11a'), iris='#3a2416', shoes='#ffffff', soles='#ff2e93',
                  garments=[('Cloth_Shirt', 'shirt', '#19e3ff', 0.0035, dict(sleeve=1.0, drop=0.0)),
-                           ('Cloth_Vest', 'vest', '#ff2e93', 0.009, {}),
-                           ('Cloth_Tie', 'tie', '#ffe11a', 0.013, {}),
-                           ('Cloth_Pants', 'pants', '#6a2bd6', 0.005, {}),
+                           ('Cloth_Vest', 'vest', '#ff2e93', 0.010, {}),
+                           ('Cloth_Tie', 'tie', '#ffe11a', 0.014, {}),
+                           ('Cloth_Pants', 'pants', '#6a2bd6', 0.005, dict(baggy=0.016)),
+                           ('Cloth_Tails', 'skirt', '#ff2e93', 0, dict(hem='#ffe11a', gap=130, drop=0.3, flare=0.03, pleats=0, vent=0.3)),
+                           ('Cloth_Gloves', 'gloves', '#ffe11a', 0.0028, dict(start=0.8)),
+                           ('Cloth_GloveCuffs', 'glove_cuffs', '#ffe11a', 0.013, dict(start=0.8)),
                            ('Cloth_Hat', 'fedora', '#ffe11a', 0, {}), ('Cloth_HatBand', 'hatband', '#ff2e93', 0, {})]),
   'mh_lena': dict(name='Lena', sex='f', ua=0.3, macro=dict(gender=0.0, age=0.42, muscle=0.65, weight=0.4, height=0.68, proportions=1.0, cupsize=0.45,
                  race=dict(african=0.0, asian=0.0, caucasian=1.0)),
@@ -43,22 +46,26 @@ CHARS = {
                            ('Cloth_Warmers', 'warmers', '#ff2e93', 0.008, dict(bell=0.05))]),
   'mh_kenji': dict(name='Kenji', sex='m', ua=0.25, macro=dict(gender=1.0, age=0.42, muscle=0.7, weight=0.4, height=0.6, proportions=1.0,
                  race=dict(african=0.0, asian=1.0, caucasian=0.0)),
-                 skin='#e8c4a0', hair=('crop', '#111111'), iris='#2a1a10', shoes='#ffffff',
-                 garments=[('Cloth_Jacket', 'shirt', '#7dff3a', 0.006, dict(sleeve=1.0, drop=0.0)),
-                           ('Cloth_Zip', 'zip', '#ff7a1a', 0.009, {}),
-                           ('Cloth_Stripe', 'sleeve_stripe', '#ff7a1a', 0.009, {}),
-                           ('Cloth_Joggers', 'pants', '#8a2be2', 0.0045, {}),
-                           ('Cloth_LegStripe', 'leg_stripe', '#ff7a1a', 0.0075, {}),
-                           ('Cloth_Cuffs', 'cuffs', '#ff7a1a', 0.010, {}),
-                           ('Cloth_Cap', 'cap', '#ff7a1a', 0, {}), ('Cloth_CapBill', 'capbill', '#8a2be2', 0, {})]),
+                 skin='#e8c4a0', hair=('spikes', '#ff4a1c', '#ffe11a'), iris='#2a1a10', shoes='#ffffff', soles='#7dff3a',
+                 garments=[('Cloth_Jacket', 'shirt', '#7dff3a', 0.007, dict(sleeve=0.34, drop=0.0)),
+                           ('Cloth_Zip', 'zip', '#ff7a1a', 0.0105, {}),
+                           ('Cloth_Joggers', 'pants', '#8a2be2', 0.005, dict(baggy=0.03)),
+                           ('Cloth_Cuffs', 'ankle_cuffs', '#ff7a1a', 0.021, {}),
+                           ('Cloth_Tied', 'skirt', '#19e3ff', 0, dict(hem='#ffffff', gap=215, drop=0.3, flare=0.0, pleats=6, sleeves=True)),
+                           ('Cloth_Gloves', 'gloves', '#ff7a1a', 0.0028, dict(start=0.72)),
+                           ('Cloth_GloveCuffs', 'glove_cuffs', '#ff7a1a', 0.012, dict(start=0.72)),
+                           ('Cloth_Headband', 'headband', '#19e3ff', 0.012, {})]),
   'mh_priya': dict(name='Priya', sex='f', ua=0.3, macro=dict(gender=0.0, age=0.42, muscle=0.65, weight=0.4, height=0.68, proportions=1.0, cupsize=0.45,
                  race=dict(african=0.25, asian=0.25, caucasian=0.5)),
-                 skin='#b07850', hair=('bun', '#2a1a10'), iris='#2a1a10', shoes='#ff7a1a',
-                 garments=[('Cloth_Top', 'crop', '#19e3ff', 0.004, dict(sleeve=0.28)),
-                           ('Cloth_Leggings', 'pants', '#a020f0', 0.0035, {}),
-                           ('Cloth_Stripe', 'leg_stripe', '#7dff3a', 0.006, {}),
-                           ('Cloth_Wristbands', 'wristbands', '#7dff3a', 0.007, {}),
-                           ('Cloth_Headband', 'headband', '#ff7a1a', 0.011, {})]),
+                 skin='#b07850', hair=('braid', '#ff2fa8', '#ffe11a'), iris='#2a1a10', shoes='#ffffff', soles='#ff7a1a',
+                 shape=(('torso/measure-waist-circ-decr', 0.6), ('torso/measure-hips-circ-incr', 0.2)),
+                 garments=[('Cloth_Top', 'crop', '#19e3ff', 0.005, dict(sleeve=0.28)),
+                           ('Cloth_Pants', 'pants', '#7a2bff', 0.005, dict(baggy=0.045)),
+                           ('Cloth_Cuffs', 'ankle_cuffs', '#7dff3a', 0.021, {}),
+                           ('Cloth_Belt', 'belt', '#ff7a1a', 0.018, {}),
+                           ('Cloth_Sash', 'sash', '#ff7a1a', 0, dict(hem='#ffe11a')),
+                           ('Cloth_Gloves', 'gloves', '#7dff3a', 0.0028, dict(start=0.6)),
+                           ('Cloth_GloveCuffs', 'glove_cuffs', '#7dff3a', 0.011, dict(start=0.6))]),
 }
 COLLAR = 0.105  # shoe collar height above the sole; the shoe mesh's built-in sock above it is removed
 COVER = {'shirt', 'tank', 'crop', 'pants', 'shorts', 'socks', 'gloves'}  # body faces under these are removed
@@ -196,9 +203,10 @@ def main():
       'socks': lambda p, n, w, a: AND(lowerb(p), p.z - (z_collar - 0.015), (z_knee - 0.06) - p.z),
       'sock_stripe': lambda p, n, w, a: AND(lowerb(p), p.z - (z_knee - 0.13), (z_knee - 0.08) - p.z),
       'wristbands': lambda p, n, w, a: AND(fr(p) - 0.86, 0.985 - fr(p)),
+      'ankle_cuffs': lambda p, n, w, a: AND(lowerb(p), p.z - (z_collar - 0.02), (z_collar + 0.04) - p.z),
       'belt': lambda p, n, w, a: AND(p.z - (z_waist - 0.03), (z_waist + 0.012) - p.z, (xs - 0.02) - abs(p.x)),
-      'gloves': lambda p, n, w, a: AND(fr(p) - 0.5, 1.0),
-      'glove_cuffs': lambda p, n, w, a: AND(fr(p) - 0.46, 0.56 - fr(p)),
+      'gloves': lambda p, n, w, a: AND(fr(p) - a.get('start', 0.5), 1.0),
+      'glove_cuffs': lambda p, n, w, a: AND(fr(p) - a.get('start', 0.5) + 0.04, a.get('start', 0.5) + 0.06 - fr(p)),
       'warmers': lambda p, n, w, a: AND(lowerb(p), p.z - (z_collar - 0.035), (z_knee - 0.05) - p.z),
       'headband': lambda p, n, w, a: AND(w['head'] - 0.5, p.z - (z_eye + 0.055), (z_eye + 0.08) - p.z),
     }
@@ -302,30 +310,36 @@ def main():
         for g in o_groups: o.vertex_groups.new(name=g)
         for pp in o.data.polygons: pp.use_smooth = True
         objs.append(o); return o
-    def skirt(name, mat, hem):
-        NC, NB, SEG, ROWS, PLEATS = 16, 3, 96, 14, 16
-        z0, z1 = z_waist - 0.012, z_hip - 0.155
+    def skirt(name, mat, hem, a={}):
+        # a full skirt, or with gap (degrees, open at the front) coat tails / a jacket tied round the waist
+        gap = math.radians(a.get('gap', 0)); span = 2 * math.pi - gap; shut = not gap
+        NC, NB, SEG, ROWS, PLEATS = 16 if shut else 9, 3, 96 if shut else 60, 14, a.get('pleats', 16)
+        z0, z1 = z_waist - 0.012, z_hip - a.get('drop', 0.155); flare = a.get('flare', 0.125)
+        AN = lambda q: 2 * math.pi * q if shut else -math.pi / 2 + gap / 2 + span * q  # q 0..1 round the body; front is -Y
         body = [v for v, w in zip(VP, VW) if w['arm'] + w['hand'] < 0.1 and z1 - 0.05 < v.z < z0 + 0.05]
         cy = sum(v.y for v in body if abs(v.z - z0) < 0.02) / max(1, sum(1 for v in body if abs(v.z - z0) < 0.02))
         def rad(z, an):  # body radius in this direction
             dx, dy = math.cos(an), math.sin(an); return max([v.x * dx + (v.y - cy) * dy for v in body if abs(v.z - z) < 0.02] or [0.1])
         def R(t, an):
             z = z0 + (z1 - z0) * t; r0 = rad(z0, an) + 0.006
-            return max(r0 + 0.125 * t ** 0.85, rad(z, an) + 0.012 + 0.012 * t)
+            return max(r0 + flare * t ** 0.85, rad(z, an) + 0.012 + 0.012 * t)
         pt = lambda t, an, pl=0.0: Vector((math.cos(an) * (R(t, an) + pl), cy + math.sin(an) * (R(t, an) + pl), z0 + (z1 - z0) * t))
-        chains = [chain(f'skirt_{c:02d}', 'pelvis', [pt(t, 2 * math.pi * c / NC) for t in (0.08, 0.38, 0.7, 1.0)]) for c in range(NC)]
+        chains = [chain(f'skirt_{c:02d}', 'pelvis', [pt(t, AN(c / NC if shut else c / (NC - 1))) for t in (0.08, 0.38, 0.7, 1.0)]) for c in range(NC)]
         groups = ['pelvis'] + [b for c in chains for b in c]; b2 = bmesh.new(); dl = b2.verts.layers.deform.verify(); rings = []
         for r in range(ROWS + 1):
             t = r / ROWS; ring = []
-            for k in range(SEG):
-                an = 2 * math.pi * k / SEG; v = b2.verts.new(pt(t, an, 0.013 * t * math.sin(PLEATS * an))); ring.append(v)
+            for k in range(SEG if shut else SEG + 1):
+                an = AN(k / SEG)
+                if a.get('vent'):  # coat vent: the two tails part below the waist at the back
+                    off = k / SEG - 0.5; an += (1 if off > 0 else -1) * a['vent'] * max(0, t - 0.22) * math.exp(-(off / 0.16) ** 2)
+                v = b2.verts.new(pt(t, an, (0.013 * t * math.sin(PLEATS * an) if PLEATS else 0) + (0 if shut else 0.008))); ring.append(v)
                 x = max(0, (t - 0.08) / 0.92) * NB; i = int(min(NB - 1, x)); u = x - i; along = {}
                 if t < 0.08: along[-1] = 1.0
                 else:
                     lo = 0.5 * max(0, 1 - u / 0.5); hi = 0.5 * max(0, (u - 0.5) / 0.5) if i < NB - 1 else 0
                     along[i] = 1 - lo - hi; along[i - 1] = along.get(i - 1, 0) + lo
                     if hi: along[i + 1] = hi
-                ca = an / (2 * math.pi) * NC; c0 = int(ca) % NC; cu = ca - int(ca); cu = cu * cu * (3 - 2 * cu)
+                ca = k / SEG * (NC if shut else NC - 1); c0 = int(ca) % NC; cu = ca - int(ca); cu = cu * cu * (3 - 2 * cu)
                 for lv, w in along.items():
                     if lv < 0: v[dl][0] = v[dl].get(0, 0) + w; continue
                     for c, cw in ((c0, 1 - cu), ((c0 + 1) % NC, cu)):
@@ -333,11 +347,24 @@ def main():
             rings.append(ring)
         for r in range(ROWS):
             for k in range(SEG):
-                f = b2.faces.new((rings[r][k], rings[r + 1][k], rings[r + 1][(k + 1) % SEG], rings[r][(k + 1) % SEG])); f.material_index = 1 if r >= ROWS - 2 else 0
+                if a.get('vent') and r / ROWS > 0.2 and k in (SEG // 2 - 1, SEG // 2): continue
+                f = b2.faces.new((rings[r][k], rings[r + 1][k], rings[r + 1][(k + 1) % len(rings[r])], rings[r][(k + 1) % len(rings[r])])); f.material_index = 1 if r >= ROWS - 2 else 0
         o = new_obj(name, b2, mat); o.data.materials.append(hem)
         for g in groups: o.vertex_groups.new(name=g)
         sm = o.modifiers.new('rim', 'SOLIDIFY'); sm.thickness = 0.003; sm.offset = -1; sm.use_rim = True; apply_mods(o, {'SOLIDIFY'})
         for pp in o.data.polygons: pp.use_smooth = True
+        if a.get('sleeves'):  # the jacket's sleeves: knotted in front, ends hanging
+            yk = cy - rad(z0, -math.pi / 2) - 0.03; roots = []
+            b3 = bmesh.new(); bmesh.ops.create_uvsphere(b3, u_segments=16, v_segments=10, radius=1)
+            for v in b3.verts: v.co = Vector((v.co.x * 0.04, v.co.y * 0.026 + yk, v.co.z * 0.03 + z0 - 0.012))
+            rigid(name + 'Knot', mat, b3, groups=(('pelvis', 1.0),))
+            for n, sx in ((90, -1), (91, 1)):
+                side = [Vector((math.cos(q) * (rad(z0, q) + 0.016), cy + math.sin(q) * (rad(z0, q) + 0.016), z0 - 0.012)) for q in [-math.pi / 2 + sx * gap / 2 * f for f in (1.05, 0.7, 0.35, 0.02)]]
+                lock(name + 'Wrap', [mat], side, lambda t: 0.024, None, flat=0.55, rows=14, seg=12, parent='pelvis', outward=lambda c: (c.x, c.y - cy, 0))
+                P2 = [Vector((sx * 0.01, yk - 0.004, z0 - 0.02)), Vector((sx * 0.045, yk - 0.012, z0 - 0.1)), Vector((sx * 0.06, yk - 0.008, z0 - 0.19)), Vector((sx * 0.065, yk, z0 - 0.28))]
+                bn = chain(f'skirt_{n}', 'pelvis', P2); roots.append(bn[0])
+                lock(name + 'Sleeve', [mat, hem], P2, lambda t: 0.022 + 0.012 * t, bn, flat=0.6, rows=14, seg=12, tip=0.86, parent='pelvis')
+            springs.append(('Sleeves', roots, dict(stiff=0.5, grav=0.5, drag=0.35, hit=0.02), []))
         objs.append(o); springs.append(('Skirt', [c[0] for c in chains], dict(stiff=1.0, grav=0.25, drag=0.4, hit=0.022), []  # legs: js/avatar.js keepOut() lifts the cloth over them; sphere colliders would part it like a curtain
                        ))
 
@@ -349,9 +376,22 @@ def main():
             if a.get('bell'):  # flares out towards the bottom, with soft folds
                 zt, zb = z_knee - 0.05, z_collar - 0.035; o0, bell = off, a['bell']
                 off = lambda c: o0 + bell * max(0, min(1, (zt - c.z) / (zt - zb))) ** 1.6 + 0.0025 * math.sin(c.z * 190)
+            if a.get('baggy'):  # loose trousers: full at the thigh and calf, gathered at the ankle, with soft folds
+                zt, zb = z_waist, z_collar; o1, bag = off, a['baggy']
+                off = lambda c: o1 + bag * max(0, math.sin(math.pi * min(1, max(0, (zt - 0.04 - c.z) / (zt - zb))) ** 1.25)) ** 0.7 * (1 if abs(c.x) > 0.045 else max(0.15, abs(c.x) / 0.045)) + bag * 0.1 * math.sin(c.z * 95 + c.x * 30)
             shell(mname, mat, g, off, thick=th, smooth=8 if kind in COVER and kind != 'gloves' else 0)
             if kind in COVER: kill.update(i for i, x in enumerate(g) if x > 0.004)
-        elif kind == 'skirt': skirt(mname, mat, mtoon(mname + 'Hem', C(a['hem'])))
+        elif kind == 'skirt': skirt(mname, mat, mtoon(mname + 'Hem', C(a['hem'])), a)
+        elif kind == 'sash':  # two ribbons from a knot on the right hip
+            kx = -max(abs(v.x) for v, w in zip(VP, VW) if w['arm'] + w['hand'] < 0.1 and abs(v.z - z_waist) < 0.02) - 0.02; roots = []
+            b3 = bmesh.new(); bmesh.ops.create_uvsphere(b3, u_segments=14, v_segments=10, radius=1)
+            for v in b3.verts: v.co = Vector((v.co.x * 0.026 + kx, v.co.y * 0.036 + J['pelvis'].y - 0.02, v.co.z * 0.034 + z_waist - 0.012))
+            rigid(mname + 'Knot', mat, b3, groups=(('pelvis', 1.0),))
+            for n, dy, ln in ((90, -0.035, 0.42), (91, 0.03, 0.34)):
+                P2 = [Vector((kx - 0.005 - 0.07 * f ** 0.8, J['pelvis'].y - 0.02 + dy * (0.4 + f), z_waist - 0.015 - ln * f)) for f in (0, 0.33, 0.67, 1)]
+                bn = chain(f'skirt_{n}', 'pelvis', P2); roots.append(bn[0])
+                lock(mname + 'End', [mat, mtoon(mname + 'Hem', C(a['hem']))], P2, lambda t: 0.018 + 0.026 * t, bn, flat=0.18, rows=18, seg=12, tip=0.85, parent='pelvis', outward=lambda c: (-1, 0, 0))
+            springs.append(('Sash', roots, dict(stiff=0.45, grav=0.45, drag=0.3, hit=0.02), []))
         elif kind in ('fedora', 'hatband'):
             zb = max(z_eye + 0.045, top - 0.085); rx, ry = head_r(zb + 0.02); rx += 0.012; ry += 0.012
             b2 = bmesh.new()
@@ -401,6 +441,48 @@ def main():
             for v in t.verts: v.co = Vector((v.co.x + x, v.co.y + y + hy, v.co.z * sz + z))
             mt = bpy.data.meshes.new('tmp'); t.to_mesh(mt); t.free(); b2.from_mesh(mt); bpy.data.meshes.remove(mt)
         rigid('HairTie', hmat, b2)
+    if style == 'locs':  # shoulder-length locs from under the hat, round the sides and back
+        tipm = mtoon('Hair_Tip', C(ch['hair'][2])); hw, hd = head_r(z_eye + 0.04); roots = []
+        for n in range(11):
+            q = math.radians(-22 + 224 * n / 10); dx, dy = math.cos(q), math.sin(q); ln = 0.2 + 0.05 * math.sin(q) + 0.018 * (n % 3); z = z_eye + 0.045
+            p0 = Vector((dx * (hw + 0.004), hy + dy * (hd + 0.004), z)); pp = [p0, p0 + Vector((dx * 0.024, dy * 0.024, -ln * 0.33)), p0 + Vector((dx * 0.034, dy * 0.034, -ln * 0.68)), p0 + Vector((dx * 0.034, dy * 0.034, -ln))]
+            bn = chain(f'hair_loc_{n:02d}', 'head', pp); roots.append(bn[0])
+            lock('Loc', [hmat, tipm], pp, lambda t: 0.0175 * (1 + 0.1 * math.sin(t * 40)) * (1 if t < 0.93 else 0.8), bn, tip=0.78, rows=20, seg=10)
+        springs.append(('Locs', roots, dict(stiff=0.55, grav=0.4, drag=0.3, hit=0.018), ['head', 'neck', 'torso']))
+    if style == 'spikes':  # big swept-up anime spikes, stiff but springy
+        tipm = mtoon('Hair_Tip', C(ch['hair'][2])); hw, hd = head_r(z_eye + 0.05); zc = z_eye + 0.035; roots = []
+        rows_ = [(-62, 5, 0.1, 0.9), (-20, 5, 0.155, 0.35), (25, 5, 0.15, -0.1), (68, 4, 0.11, -0.6)]  # angle from the forehead over the crown, count, length, lean
+        for ri, (tilt, cnt, ln, lean) in enumerate(rows_):
+            for k in range(cnt):
+                f = (k - (cnt - 1) / 2) / ((cnt - 1) / 2); q = math.radians(f * 62); tl = math.radians(tilt)
+                nrm = Vector((math.sin(q), math.sin(tl) * math.cos(q), math.cos(tl) * math.cos(q))).normalized()
+                p0 = Vector((nrm.x * hw * 0.9, hy + nrm.y * hd * 0.9, zc + nrm.z * (top - zc) * 0.9)); up = (nrm * 0.75 + Vector((0.22, -0.12 * lean, 0.62))).normalized(); L2 = ln * (1 - 0.25 * abs(f)) * (1.1 if k % 2 else 0.95)
+                pp = [p0, p0 + nrm * L2 * 0.4, p0 + (nrm * 0.35 + up * 0.5) * L2, p0 + (nrm * 0.25 + up * 0.85 + Vector((0.12, 0, 0))) * L2]
+                bn = chain(f'hair_spike_{ri}{k}', 'head', [pp[0], pp[2], pp[3]]); roots.append(bn[0])
+                lock('Spike', [hmat, tipm], pp, lambda t: 0.036 * (1 - t ** 1.6) + 0.0008, bn, flat=0.8, rows=12, seg=10, tip=0.66)
+        springs.append(('Spikes', roots, dict(stiff=2.6, grav=0.05, drag=0.35, hit=0.01), []))
+    if style == 'braid':  # high crown, one long thick braid, face-framing locks
+        tipm = mtoon('Hair_Tip', C(ch['hair'][2])); tiem = mtoon('Cloth_Scrunchie', C('#7dff3a')); hw, hd = head_r(z_eye + 0.05)
+        hf = hy - min(v.y for v in headv if abs(v.z - (z_eye + 0.05)) < 0.015); outw = lambda c: (c.x, c.y - hy, (c.z - z_eye) * 0.4)
+        by, bz = hy + hd * 0.5, top + 0.012
+        b2 = bmesh.new(); bmesh.ops.create_uvsphere(b2, u_segments=20, v_segments=14, radius=1)  # top knot the braid springs from
+        for v in b2.verts: v.co = Vector((v.co.x * 0.062, v.co.y * 0.06 + by, v.co.z * 0.055 + bz + 0.02))
+        rigid('Knot', hmat, b2)
+        bp = [Vector(p) for p in [(0, by + 0.03, bz + 0.045), (0, by + 0.12, bz + 0.03), (0, by + 0.155, bz - 0.1), (0, by + 0.155, bz - 0.28), (0, by + 0.15, bz - 0.47), (0, by + 0.145, bz - 0.66)]]
+        tb = chain('hair_tail', 'head', [spline(bp, i / 6) for i in range(7)])
+        lock('Braid', [hmat, tipm], bp, lambda t: ((0.05 - 0.018 * t) * (0.74 + 0.26 * abs(math.sin(math.pi * 9 * t))) if t < 0.86 else 0.034 * (1 - ((t - 0.86) / 0.14) ** 2) + 0.012 if t < 0.999 else 0.001), tb, flat=0.85, rows=72, seg=16, tip=0.86, outward=lambda c: (0, 1, 0.2))
+        for t in (0.02, 0.86):
+            c = spline(bp, t); rr = 0.046 if t < 0.5 else 0.034; b2 = bmesh.new(); bmesh.ops.create_uvsphere(b2, u_segments=14, v_segments=8, radius=1)
+            for v in b2.verts: v.co = Vector((v.co.x * rr, v.co.y * rr, v.co.z * rr * 0.62)) + c
+            rigid('Tie', tiem, b2, groups=(('head' if t < 0.5 else tb[5], 1.0),))
+        locks = []
+        for sx in (-1, 1):  # middle-parted fringe + side locks
+            lock('Fringe', [hmat], [(0.004 * sx, hy - hf * 0.5, top + 0.006), (sx * hw * 0.42, hy - hf * 0.93, top - 0.03), (sx * hw * 0.9, hy - hf * 0.62, z_eye + 0.045), (sx * (hw + 0.006), hy - hf * 0.42, z_eye + 0.0)], lambda t: 0.034 * (0.6 + 0.4 * math.sin(math.pi * min(1, t * 1.2))) * (1 - 0.6 * t ** 3), flat=0.42, rows=14, seg=14, outward=outw)
+            p0 = Vector((sx * (hw + 0.006), hy - hf * 0.45, z_eye + 0.03)); pp = [p0, p0 + Vector((sx * 0.018, -0.006, -0.05)), p0 + Vector((sx * 0.018, -0.01, -0.11)), p0 + Vector((sx * 0.004, -0.014, -0.16))]
+            bn = chain(f'hair_lock_{"l" if sx > 0 else "r"}', 'head', pp); locks.append(bn[0])
+            lock('SideLock', [hmat, tipm], pp, lambda t: 0.018 * (1 - t ** 2.5) + 0.0006, bn, flat=0.55, tip=0.72, rows=14, seg=12, outward=outw)
+        springs.append(('Braid', [tb[0]], dict(stiff=0.7, grav=0.4, drag=0.25, hit=0.04), ['head', 'neck', 'back']))
+        springs.append(('Side locks', locks, dict(stiff=0.8, grav=0.2, drag=0.35, hit=0.012), ['head']))
     if style == 'sidepony':
         tipm = mtoon('Hair_Tip', C(ch['hair'][2])); hw, hd = head_r(z_eye + 0.05)
         hf = hy - min(v.y for v in headv if abs(v.z - (z_eye + 0.05)) < 0.015)  # forehead: closer to the middle than the back of the head
@@ -500,6 +582,7 @@ def main():
         colliders('head', 'head', [(Vector((0, hy, z_eye + 0.02 - zmin)), 0.1)])
         sh = W('upperarm_l').z; colliders('torso', 'spine_03', [(Vector((sx * 0.1, W('spine_03').y + 0.0, sh - 0.03)), 0.085) for sx in (-1, 1)] + [(Vector((0, W('spine_03').y, sh - 0.1)), 0.12)])
         colliders('neck', 'neck_01', [(W('neck_01').lerp(W('head'), t), 0.07) for t in (0.0, 0.6)])
+        colliders('back', 'spine_03', [(W('spine_03') + Vector((0, 0.0, z)), 0.11) for z in (0.0, 0.1)]); colliders('back', 'spine_02', [(W('spine_02'), 0.11)])
         colliders('arm', 'upperarm_l', [(W('upperarm_l').lerp(W('lowerarm_l'), t), 0.055) for t in (0.0, 0.3, 0.6)])
         for comment, roots, st, cols in springs:
             g = sec.bone_groups.add(); g.comment = comment; g.stiffiness = st['stiff']; g.gravity_power = st['grav']; g.gravity_dir = (0, 0, -1); g.drag_force = st['drag']; g.hit_radius = st['hit']
