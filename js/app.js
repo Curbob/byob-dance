@@ -8,6 +8,8 @@ import { drawPictogram } from './skeleton.js';
 import { Stage, NeonDancer } from './dancer.js';
 import { VrmDancer, AVATARS } from './avatar.js';
 import { Crew } from './crew.js';
+import { createTitle } from './title.js';
+import { getAudio } from './library.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('stage')); window.__stage = stage;
@@ -25,13 +27,11 @@ async function loadCoach(v, buf) {
   if (v === 'toon') return useToon();
   if (v === 'neon') { stage.coach = neonCoach; stage.dancer.group.visible = false; vrmCoach.visible = false; neonCoach.visible = true; stage.setLook('neon'); window.__coach = { ok: true, name: 'Neon' }; return; }
   try {
-    status?.('Loading coach…');
     const meta = await vrmCoach.load(buf || AVATARS[v].file);
     const jd = $('jdLook').checked; if (jd) vrmCoach.applyJDLook();
     stage.dancer.group.visible = false; neonCoach.visible = false; vrmCoach.visible = true; stage.coach = vrmCoach; stage.setLook(jd ? 'jd' : 'vrm');
     window.__coach = { ok: true, name: meta?.name || meta?.title, license: meta?.licenseName || meta?.licenseUrl }; castCrew();
-    status?.('');
-  } catch (e) { console.error('coach load failed', e); window.__coach = { ok: false, err: String(e) }; pickCoach('toon'); useToon(); status?.('Avatar failed to load: ' + e.message); }
+  } catch (e) { console.error('coach load failed', e); window.__coach = { ok: false, err: String(e) }; pickCoach('toon'); useToon(); status('That dancer failed to load: ' + e.message); showBanner('Dancer failed to load', '#ffb37a'); }
 }
 // Coach menu: our four dancers. The earlier coaches (neon and toon figures, anime avatars) still work but stay out of the
 // menu; ?coaches=all brings them back, and ?coach=<key> opens one directly.
@@ -47,7 +47,7 @@ function pickCoach(v) { // select a coach in the menu, adding it first if it's o
   for (const k of all ? [...keys, ...Object.keys(ALL_COACHES).filter(k => !keys.includes(k))] : keys) sel.appendChild(new Option(ALL_COACHES[k], k));
   sel.appendChild(new Option('Load your own .vrm…', 'file'));
   // Essentia.js (AGPL) is a dev-only comparison and isn't shipped
-  fetch('vendor/essentia-wasm.web.js', { method: 'HEAD' }).then(r => r.ok || Promise.reject()).catch(() => { $('method').closest('.row').style.display = 'none'; });
+  fetch('vendor/essentia-wasm.web.js', { method: 'HEAD' }).then(r => { if (r.ok) $('engineRow').hidden = false; }).catch(() => {});
 }
 $('coach').onchange = () => { if ($('coach').value === 'file') $('vrmFile').click(); else setCoach($('coach').value); };
 $('jdLook').onchange = () => { const v = $('coach').value; if (v !== 'neon' && v !== 'toon' && v !== 'file') setCoach(v); };
@@ -61,59 +61,48 @@ const S = { song: null, an: null, routine: null, playing: false, startAt: 0, off
   click: false, mirror: false, groove: 1, snap: 0.7, avOffset: 0, lastSeg: -2, nextClickBeat: 0, previewT: null };
 
 // ---------- loading ----------
-const status = (s) => { $('status').textContent = s; };
-async function loadSong(name, ab, sub = '') {
-  stop(); S.offset = 0;
-  status('Decoding audio…');
-  const sha = await sha256Hex(ab);
-  const { buffer, pcm, sr } = await decodeArrayBuffer(ab);
-  const method = $('method').value;
-  const key = `dg:an:v3:${sha}:${method}`;
-  let an = null;
-  try { an = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) {}
-  if (!an) {
-    status('Analysing beats & structure…');
-    an = await analyzePCM(pcm, sr, method, status);
-    delete an.onset;
-    try { localStorage.setItem(key, JSON.stringify(an)); } catch (_) { /* quota: fine, just don't cache */ }
-  }
-  S.seed = parseInt(sha.slice(0, 8), 16);
-  S.song = { name, sub, sha, buffer, duration: buffer.duration };
-  S.an = an; rebuild();
-  drawTimelineBase(); castCrew();
-  $('start').classList.add('hidden'); status('');
-  return S.routine;
+const status = (s) => title.say(s, true);
+const AN_V = 'v3'; // bump when the analysis changes: saved songs are then analysed again
+async function analyse(ab, say = () => {}) {
+  const sha = await sha256Hex(ab), method = $('method').value, key = `dg:an:${AN_V}:${sha}:${method}`;
+  say('reading the file…'); const { buffer, pcm, sr } = await decodeArrayBuffer(ab);
+  let an = null; try { an = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) {}
+  if (!an) { say('finding the beat…'); an = await analyzePCM(pcm, sr, method); delete an.onset; an.key = `${AN_V}:${method}`; }
+  return { sha, buffer, duration: buffer.duration, an, key };
 }
-
-$('file').addEventListener('change', async (e) => {
-  const f = e.target.files[0]; if (!f) return;
-  await audioCtx.resume();
-  try { await loadSong(f.name.replace(/\.[^.]+$/, ''), await f.arrayBuffer(), 'your file'); }
-  catch (err) { status('Could not load that file: ' + err.message); }
-});
-const drop = $('drop');
-['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
-['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', async (e) => {
-  const f = e.dataTransfer.files[0]; if (!f) return;
-  await audioCtx.resume();
-  try { await loadSong(f.name.replace(/\.[^.]+$/, ''), await f.arrayBuffer(), 'your file'); }
-  catch (err) { status('Could not load that file: ' + err.message); }
-});
+let openAsk = 0;
+/** Load a song and build its dance. Returns false if something else was opened meanwhile. saved = analysis from the library. */
+async function loadSong(name, ab, sub = '', saved = null, say = () => {}) {
+  const ask = ++openAsk; stop(); S.offset = 0; S.previewT = null;
+  let r; if (saved?.an?.key === `${AN_V}:${$('method').value}`) { const buffer = await audioCtx.decodeAudioData(ab); r = { sha: saved.id, buffer, an: saved.an }; } else r = await analyse(ab, say);
+  if (ask !== openAsk) return false;
+  if (!saved && r.key) try { localStorage.setItem(r.key, JSON.stringify(r.an)); } catch (_) { /* quota: fine, just don't cache */ }
+  S.seed = parseInt(r.sha.slice(0, 8), 16); S.lastSeg = -2; S.lastGold = null;
+  S.song = { name, sub, sha: r.sha, buffer: r.buffer, duration: r.buffer.duration };
+  S.an = r.an; rebuild();
+  title.hide(); drawTimelineBase(); castCrew(); wakeUI();
+  return true;
+}
 
 let manifest = [];
-async function loadSample(file) {
-  const m = manifest.find(x => x.file === file); if (!m) return;
-  status('Fetching sample…');
-  const ab = await (await fetch('music/' + encodeURIComponent(m.file))).arrayBuffer();
-  return loadSong(m.title, ab, m.credit);
+async function loadSample(file, say) {
+  const m = manifest.find(x => x.file === file); if (!m) return false;
+  const r = await fetch('music/' + encodeURIComponent(m.file)); if (!r.ok) throw new Error('the file is missing');
+  return loadSong(m.title, await r.arrayBuffer(), m.credit, null, say);
 }
-fetch('music/manifest.json').then(r => r.json()).then(list => {
-  manifest = list;
-  for (const m of list) { const o = document.createElement('option'); o.value = m.file; o.textContent = `${m.title} — ${m.bpm} BPM`; $('sample').appendChild(o); }
-  boot();
-}).catch(() => boot());
-$('sample').addEventListener('change', async (e) => { if (!e.target.value) return; await audioCtx.resume(); try { await loadSample(e.target.value); } catch (err) { status('Sample failed: ' + err.message); } });
+// ---------- front page ----------
+const title = createTitle({
+  analyse, home: leaveDance, shaOf: sha256Hex, starters: () => manifest.filter(m => !m.truth),
+  async play(s, say) {
+    audioCtx.resume(); const ask = openAsk; // (called from a click, so the browser lets us start sound)
+    const ok = s.starter ? await loadSample(s.starter, say) : await getAudio(s.id).then(ab => ask === openAsk && loadSong(s.title, ab, s.artist || 'your song', s, say));
+    if (ok) { if (history.state?.view !== 'dance') history.pushState({ view: 'dance' }, ''); play(); } return ok;
+  },
+});
+function toTitle() { openAsk++; stop(); S.previewT = null; document.exitFullscreen?.().catch?.(() => {}); title.show(); }
+function leaveDance() { if (history.state?.view === 'dance') history.back(); else toTitle(); }
+window.addEventListener('popstate', (e) => { if (e.state?.view === 'dance' && S.song) title.hide(); else if (!title.isOpen()) toTitle(); });
+fetch('music/manifest.json').then(r => r.json()).then(list => { manifest = list; }).catch(() => {}).then(() => boot());
 function rebuild() {
   if (!S.an) return;
   S.routine = buildRoutine(S.an, S.seed, { source: $('source').value, style: $('style').value, level: $('level').value, phrasing: $('phrasing').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
@@ -128,7 +117,7 @@ stage.onCrewDropped = () => { $('crewOn').checked = false; showBanner('Solo: smo
 $('stageKind').onchange = () => { stage.setStage($('stageKind').value); stage.onTooSlow = null; }; // an explicit choice sticks
 stage.onTooSlow = () => { if (!S.playing) return; $('stageKind').value = 'simple'; stage.setStage('simple'); showBanner('Simple stage: smoother here', '#ffffff'); };
 $('source').onchange = rebuild; $('style').onchange = rebuild; $('level').onchange = rebuild; $('phrasing').onchange = rebuild;
-$('btnNew').onclick = () => { stop(); $('start').classList.remove('hidden'); $('sample').value = ''; $('file').value = ''; };
+$('btnNew').onclick = leaveDance;
 
 // ---------- transport ----------
 const latency = () => (audioCtx.outputLatency || audioCtx.baseLatency || 0);
@@ -188,7 +177,8 @@ $('btnExport').onclick = () => {
   a.download = `${S.song.name.replace(/[^\w\- ]+/g, '_')}.routine.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (title.isOpen() || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.key === 'Escape') { if (!document.fullscreenElement) leaveDance(); return; }
   if (e.code === 'Space') { e.preventDefault(); S.playing ? stop() : play(); }
   else if (e.code === 'ArrowRight' && S.song) seek(songTime() + 5);
   else if (e.code === 'ArrowLeft' && S.song) seek(songTime() - 5);
@@ -300,6 +290,7 @@ function showBanner(text, color) { const b = $('banner'); b.textContent = text; 
 let fpsN = 0, fpsT = performance.now(), fps = 0;
 function frame() {
   requestAnimationFrame(frame);
+  if (title.isOpen()) return; // nothing to draw behind the front page
   fpsN++; if (performance.now() - fpsT > 1000) { fps = fpsN; fpsN = 0; fpsT = performance.now(); }
   if (!S.song) { stage.render(idlePose(performance.now() / 500), { beatPhase: (performance.now() / 500) % 1, beat: performance.now() / 500 }); return; }
   scheduleClicks();
@@ -353,14 +344,22 @@ async function boot() {
   if (q.get('style')) $('style').value = q.get('style');
   if (q.get('phrasing')) $('phrasing').value = q.get('phrasing');
   if (q.get('level')) $('level').value = q.get('level');
-  pickCoach(q.get('coach') || 'mh_lena');
+  // dancer and level are remembered; the address bar wins over that
+  let was = {}; try { was = JSON.parse(localStorage.getItem('byob.settings') || '{}'); } catch { /* fine */ }
+  if (!q.get('level') && ['easy', 'normal', 'hard'].includes(was.level)) $('level').value = was.level;
+  pickCoach(q.get('coach') || (AVATARS[was.coach]?.group === 'dancer' ? was.coach : 'mh_lena'));
+  const keep = () => { try { localStorage.setItem('byob.settings', JSON.stringify({ coach: $('coach').value, level: $('level').value })); } catch { /* fine */ } };
+  $('coach').addEventListener('change', keep); $('level').addEventListener('change', keep);
+  history.replaceState(null, '');
   await setCoach($('coach').value);
   $('credit').textContent += ' · Coach avatars: made with MakeHuman/MPFB2 (CC0)';
   if (q.get('method')) $('method').value = q.get('method');
+  await title.start();
   if (q.get('sample')) {
     await loadSample(q.get('sample'));
     if (q.get('t')) S.previewT = +q.get('t');
     if (q.get('debug')) $('debug').classList.add('show');
   }
+  else title.show();
   window.__ready = true;
 }

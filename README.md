@@ -1,3 +1,5 @@
+<img src="assets/brand/logo.svg" alt="BYOB Dance" width="360">
+
 # BYOB Dance
 
 **Bring your own beat.** Pick a song from your computer. BYOB Dance finds the beat and the song's sections, makes up
@@ -14,7 +16,7 @@ Early prototype: expect rough edges.
 python3 tools/serve.py 8742     # serves this folder on 127.0.0.1 only
 ```
 
-Open http://127.0.0.1:8742/ for the game or http://127.0.0.1:8742/moves.html for the move library.
+Open http://127.0.0.1:8742/ for the game (add songs once; they stay in your list, in that browser, until you remove them) or http://127.0.0.1:8742/moves.html for the move library.
 
 ## How it works
 
@@ -28,6 +30,7 @@ Open http://127.0.0.1:8742/ for the game or http://127.0.0.1:8742/moves.html for
 | `js/steps.js` | footwork: which foot is planted, which one steps, and the leg bending to match |
 | `js/skeleton.js` | pose to joint positions, mirroring, cue-card pictograms |
 | `js/avatar.js` | puts the motion on a VRM avatar; keeps skirt and hair outside the limbs |
+| `js/title.js`, `js/library.js` | front page, and the song list kept in your browser (IndexedDB) |
 | `js/crew.js` | backup dancers: who joins, when, and the walk on and off |
 | `js/stageset.js` | the set: LED wall, neon arches, floor and confetti, driven by the song |
 | `tools/` | checks and build scripts |

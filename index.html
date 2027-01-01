@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BYOB Dance — bring your own beat</title>
+<title>BYOB Dance: bring your own beat</title>
+<link rel="icon" type="image/svg+xml" href="assets/brand/icon.svg">
 <style>
   :root { --bg1: #1a0b2e; --bg2: #3b0f4d; --accent: #ff66cc; --ink: #fff; }
   * { box-sizing: border-box; }
@@ -51,17 +52,36 @@
   body.dancing { cursor: none; } body.dancing #bottom { opacity: 0; transform: translateY(40px); pointer-events: none; } body.dancing #top { opacity: 0.55; }
   body.dancing #cues, body.dancing #combo, body.dancing #cuePanel { transform: translateY(150px); }
 
-  /* start overlay */
-  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0009; backdrop-filter: blur(6px); z-index: 10; }
+  /* front page */
+  #start { --pink: #ff4fa3; --cyan: #33ddff; --yellow: #ffe14a; --line: #ffffff1c; position: fixed; inset: 0; z-index: 10; overflow-y: auto; background: #0f0819; }
   #start.hidden { display: none; }
-  .card { width: min(560px, 92vw); background: #1d1030ee; border: 1px solid #fff2; border-radius: 18px; padding: 26px 28px; box-shadow: 0 20px 60px #000a; }
-  .card h1 { margin: 0 0 4px; font-size: 26px; } .card p { margin: 6px 0 14px; opacity: 0.8; }
-  #drop { border: 2px dashed #fff4; border-radius: 14px; padding: 22px; text-align: center; margin: 14px 0; transition: background 0.2s; }
-  #drop.over { background: #ff66cc22; border-color: var(--accent); }
-  #status { min-height: 20px; margin-top: 10px; color: #ffc6ec; font-size: 13px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-  .privacy { font-size: 11px; opacity: 0.6; margin-top: 14px; }
-  kbd { background: #fff2; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+  .page { max-width: 880px; margin: 0 auto; padding: clamp(20px, 4vh, 48px) 24px 40px; }
+  #start h1 { margin: 0 0 20px -6px; line-height: 0; } #logo { width: min(350px, 80vw); height: auto; overflow: visible; }
+  .lead { margin: 0 0 26px; font-size: 17px; color: #d8cfea; }
+  .pick { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 26px; } .pick > span { color: #a99cc4; } .pick > span:nth-of-type(2) { margin-left: 14px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 4px; } .seg button { min-height: 40px; background: none; border: 1px solid transparent; color: #d8cfea; padding: 6px 14px; border-radius: 999px; }
+  .seg button:hover { background: #ffffff12; } .seg button[aria-pressed=true] { border-color: var(--cyan); color: #fff; font-weight: 700; }
+  .head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 30px 0 6px; } .head h2 { margin: 0; font-size: 20px; flex: 1; white-space: nowrap; }
+  #tools { display: flex; gap: 8px; } #tools[hidden], #start [hidden] { display: none; } #find { background: #ffffff10; border: 1px solid #fff3; color: #fff; border-radius: 8px; padding: 8px 12px; font: inherit; width: 180px; } #start select { min-height: 40px; }
+  #addSongs { --accent: var(--pink); min-height: 44px; font-size: 16px; padding: 8px 22px; }
+  #status { min-height: 22px; color: var(--cyan); } #status.bad { color: #ffb37a; } .empty { color: #bfb3d6; margin: 10px 0 0; max-width: 56ch; }
+  .songs { list-style: none; margin: 4px 0 0; padding: 0; } .song { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+  .go { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) 150px 48px 76px; gap: 18px; align-items: center; text-align: left; background: none; border: 0; border-radius: 10px; padding: 11px 12px; margin-left: -12px; }
+  .go:hover { background: #ffffff10; } .go:hover b { color: var(--yellow); } .nm b { display: block; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .nm small { color: #a99cc4; font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .num { text-align: right; color: #bfb3d6; font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
+  .shape { display: flex; gap: 2px; height: 10px; } .shape i { background: #8b7bb0; border-radius: 2px; } .shape .cho { background: var(--pink); } .shape .bri { background: var(--cyan); }
+  .act { background: none; border: 0; color: #a99cc4; min-height: 44px; padding: 6px 10px; font-size: 13px; } .act:hover { color: #fff; } .act.arm { color: #ffb37a; font-weight: 700; }
+  .song.opening .go { background: #ffffff10; } .song.fresh b { color: var(--yellow); }
+  .edit { display: flex; flex: 1; gap: 8px; padding: 9px 0; } .edit input { flex: 1; min-width: 0; background: #ffffff10; border: 1px solid #fff4; color: #fff; border-radius: 8px; padding: 8px 10px; font: inherit; }
+  #start :focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+  #start footer { margin-top: 36px; color: #a99cc4; font-size: 13px; } #start footer p { margin: 0 0 10px; } .keys kbd { margin-left: 10px; } .keys kbd:first-child, .keys kbd + kbd { margin-left: 0; } .keys kbd + kbd { margin-left: 2px; }
+  #dropHint { position: fixed; inset: 14px; border: 3px dashed var(--yellow); border-radius: 18px; display: none; place-items: center; font-size: 34px; font-weight: 800; color: var(--yellow); background: #0f0819e6; pointer-events: none; } #start.over #dropHint { display: grid; }
+  #logo .yy { transform-box: fill-box; transform-origin: 50% 100%; animation: bop 1s infinite; } #logo .rec { transform-box: fill-box; transform-origin: center; animation: spin 6s linear infinite; }
+  @keyframes bop { 0%, 100% { transform: scaleY(1); } 12% { transform: scaleY(0.93) rotate(-2deg); } 50% { transform: scaleY(1); } 62% { transform: scaleY(0.93) rotate(2deg); } } @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #logo .yy, #logo .rec { animation: none; } }
+  body.titling #stage, body.titling #top, body.titling #bottom, body.titling #cues, body.titling #combo, body.titling #cuePanel, body.titling #banner { visibility: hidden; }
+  @media (max-width: 640px) { .go { grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; } .shape, .go .num:last-child { display: none; } .act { padding: 6px; } #tools { order: 3; width: 100%; } #find { flex: 1; width: auto; } .pick > span:nth-of-type(2) { margin-left: 0; } .keys { display: none; } }
+  .row { display: flex; gap: 8px; align-items: center; } kbd { background: #fff2; border-radius: 4px; padding: 0 5px; font-size: 11px; }
 </style>
 </head>
 <body>
@@ -81,6 +101,7 @@
 <div id="bottom">
   <canvas id="timeline"></canvas>
   <div id="controls">
+    <button id="btnNew" title="Back to your songs (Esc)">Songs</button>
     <button id="play" class="primary">▶ Play</button>
     <span id="time">0:00 / 0:00</span>
     <span class="grow"></span>
@@ -99,37 +120,34 @@
     <label class="small" title="Flat neon look for 3D avatars: pale skin, flat bright clothes, glowing outline"><input id="jdLook" type="checkbox" checked> Neon look</label>
     <label class="small" title="Two of the other dancers join for each chorus (full show only)"><input id="crewOn" type="checkbox" checked> Backup dancers</label>
     <input id="vrmFile" type="file" accept=".vrm" hidden>
-    <button id="btnNew">New song</button>
+    
     <button id="btnExport" title="Download the routine (moves + beat grid, no audio)">Export routine</button>
     <button id="btnDebug" title="Analysis details (D)">Debug</button>
   </div>
   <div id="credit" class="small" style="opacity:.45;font-size:10px;margin-top:4px"></div>
 </div>
 
-<div id="start">
-  <div class="card">
-    <h1>BYOB Dance</h1>
-    <p><b>Bring your own beat.</b> Pick a song file from your computer. We analyse the beat and song structure in your browser and choreograph a routine for it.</p>
-    <div id="drop">
-      <label class="btn">Choose audio file…<input id="file" type="file" accept="audio/*,.mp3,.m4a,.flac,.ogg,.wav,.opus" hidden></label>
-      <div class="small" style="margin-top:8px">or drag &amp; drop an MP3 / FLAC / M4A / OGG / WAV here</div>
-    </div>
-    <div class="row">
-      <span class="small">No music handy? Try a CC-licensed track:</span>
-      <select id="sample"><option value="">— pick a sample —</option></select>
-    </div>
-    <div class="row">
-      <span class="small">Beat engine:</span>
-      <select id="method">
-        <option value="custom">Custom JS (fast, default)</option>
-        <option value="essentia-degara">Essentia.js — Degara</option>
-        <option value="essentia">Essentia.js — Multifeature (slow)</option>
-      </select>
-    </div>
-    <div id="status"></div>
-    <div class="privacy">🔒 Your audio file never leaves this browser — no upload. Keys: <kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> seek · <kbd>C</kbd> click · <kbd>M</kbd> mirror · <kbd>N</kbd> new/old motion · <kbd>R</kbd> combos/single moves · <kbd>F</kbd> fullscreen · <kbd>D</kbd> debug</div>
+<main id="start" class="hidden">
+  <div class="page">
+    <h1><svg id="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 310" role="img" aria-label="BYOB Dance"><title>BYOB Dance</title><g transform="rotate(-3 350 150) translate(4 22)"><g transform="translate(9 10)"><path d="M18 18 V182 H78 A42 42 0 0 0 78 98 H18 M78 98 A40 40 0 0 0 78 18 H18" transform="translate(0 0)" fill="none" stroke="#5b21d6" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(150 0)" fill="none" stroke="#5b21d6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 16 L44 72 L80 100 L116 72 L146 16" stroke-width="29.9"/><path d="M80 100 V122" stroke-width="37.4"/><path d="M78 122 L62 185 M82 122 L118 144 L112 185" stroke-width="27.2"/><circle cx="80" cy="33" r="23" fill="#5b21d6" stroke="none"/></g><circle cx="420" cy="100" r="100" fill="#5b21d6"/><path d="M18 18 V182 H78 A42 42 0 0 0 78 98 H18 M78 98 A40 40 0 0 0 78 18 H18" transform="translate(540 0)" fill="none" stroke="#5b21d6" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" /></g><path d="M18 18 V182 H78 A42 42 0 0 0 78 98 H18 M78 98 A40 40 0 0 0 78 18 H18" transform="translate(0 0)" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" /><g class="yy"><g transform="translate(150 0)" fill="none" stroke="#ff4fa3" stroke-linecap="round" stroke-linejoin="round"><path d="M14 16 L44 72 L80 100 L116 72 L146 16" stroke-width="29.9"/><path d="M80 100 V122" stroke-width="37.4"/><path d="M78 122 L62 185 M82 122 L118 144 L112 185" stroke-width="27.2"/><circle cx="80" cy="33" r="23" fill="#ff4fa3" stroke="none"/></g></g><g class="rec"><circle cx="420" cy="100" r="100" fill="#33ddff"/><circle cx="420" cy="100" r="84.0" fill="none" stroke="#0f0819" stroke-width="4.0" opacity=".55" stroke-dasharray="150.0 114.0" transform="rotate(-60 420 100)"/><circle cx="420" cy="100" r="70.0" fill="none" stroke="#0f0819" stroke-width="4.0" opacity=".55" stroke-dasharray="120.0 100.0" transform="rotate(20 420 100)"/><circle cx="420" cy="100" r="56.0" fill="none" stroke="#0f0819" stroke-width="4.0" opacity=".55" stroke-dasharray="110.0 66.0" transform="rotate(-20 420 100)"/><circle cx="420" cy="100" r="36.0" fill="#0f0819"/><circle cx="420" cy="100" r="27.0" fill="#ffe14a"/><circle cx="420" cy="100" r="7.0" fill="#0f0819"/></g><path d="M18 18 V182 H78 A42 42 0 0 0 78 98 H18 M78 98 A40 40 0 0 0 78 18 H18" transform="translate(540 0)" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" /><path d="M0 0 V44 H12 A22 22 0 0 0 12 0 Z" transform="translate(8.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M0 44 L19 0 L38 44 M8 29 H30" transform="translate(166.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M0 44 V0 L32 44 V0" transform="translate(328.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M37 8 A22 22 0 1 0 37 36" transform="translate(484.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 0 H0 V44 H28 M0 22 H23" transform="translate(646.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/></g></svg></h1>
+    <p class="lead">Bring your own beat. Add a song and get a dance made for it.</p>
+    <div class="pick"><span>Dancer</span><div id="pickCoach" class="seg" role="group" aria-label="Dancer"></div><span>Level</span><div id="pickLevel" class="seg" role="group" aria-label="Level"></div></div>
+
+    <div class="head"><h2>Your songs</h2><div id="tools" hidden><input id="find" type="search" placeholder="Find a song" aria-label="Find a song"><select id="sort" aria-label="Sort songs"><option value="recent">Recent first</option><option value="title">Title</option><option value="artist">Artist</option><option value="bpm">Slow to fast</option></select></div><button id="addSongs" class="primary" type="button">Add songs</button><input id="file" type="file" accept="audio/*,.mp3,.m4a,.flac,.ogg,.wav,.opus" multiple hidden></div>
+    <div id="status" role="status"></div>
+    <p id="none" class="empty">Nothing here yet. Add songs, or drop music files anywhere on this page. They'll be here next time too.</p>
+    <p id="nohit" class="empty" hidden>No songs match that.</p>
+    <ul id="songs" class="songs"></ul>
+
+    <div class="head"><h2>Starter songs</h2></div>
+    <ul id="starters" class="songs"></ul>
+
+    <footer><p>Your music stays on this device and is never uploaded.<span id="kept"> The list lives in this browser: clearing its site data removes it.</span></p>
+      <p class="keys"><kbd>Space</kbd> play/pause <kbd>←</kbd><kbd>→</kbd> skip <kbd>M</kbd> mirror <kbd>F</kbd> fullscreen <kbd>Esc</kbd> back to songs</p>
+      <div class="row" id="engineRow" hidden><span class="small">Beat engine (dev)</span><select id="method"><option value="custom">Custom JS</option><option value="essentia-degara">Essentia.js, Degara</option><option value="essentia">Essentia.js, Multifeature</option></select></div></footer>
   </div>
-</div>
+  <div id="dropHint">Drop to add</div>
+</main>
 
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 <script type="module" src="./js/app.js"></script>
