@@ -6,7 +6,7 @@ const browser = await chromium.launch({ executablePath: '/Applications/Google Ch
 const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto(`http://127.0.0.1:8742/index.html?sample=${sample}&coach=${coach}&t=1${extra}`);
-await page.waitForFunction('window.__ready===true', null, { timeout: 90000 });
+await page.waitForFunction(() => window.__ready===true, null, { timeout: 90000 });
 let best = null;
 for (let t = 2; t < 175; t += 0.3) {
   await page.evaluate((t) => window.__setT(t), t);

@@ -7,7 +7,7 @@ const browser = await chromium.launch({ executablePath: '/Applications/Google Ch
 const page = await browser.newPage({ viewport: { width: 1000, height: 760 } });
 const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => m.type() === 'error' && !m.text().includes('404') && errs.push(m.text()));
 await page.goto(`http://127.0.0.1:8742/index.html?sample=${sample}&coach=${coach}&t=1`);
-await page.waitForFunction('window.__ready===true', null, { timeout: 90000 });
+await page.waitForFunction(() => window.__ready===true, null, { timeout: 90000 });
 const coachInfo = await page.evaluate(() => window.__coach);
 const dur = await page.evaluate(() => document.getElementById('time')?.textContent || '');
 const res = [];

@@ -5,7 +5,7 @@ const [, , coach = 'shino', extra = '', secs = '20'] = process.argv;
 const browser = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
 await page.goto(`http://127.0.0.1:8742/index.html?sample=Enter_the_Party.mp3&coach=${coach}${extra}`);
-await page.waitForFunction('window.__ready===true', null, { timeout: 90000 });
+await page.waitForFunction(() => window.__ready===true, null, { timeout: 90000 });
 await page.evaluate(() => window.__setT(null));
 await page.click('#play');
 await page.evaluate((secs) => new Promise((res) => {

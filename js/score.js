@@ -1,0 +1,66 @@
+// score.js — how well do the player's arms match the coach? Pure maths: no camera, no screen (tools/score-check.mjs tests it).
+//
+// "Arms" = for each side, elbow and hand relative to the shoulder, as seen from the front, in arm lengths:
+//   { l: [ex, ey, hx, hy] | null, r: ... }   x = screen right, y = up. l/r are the COACH's sides; the player faces the
+//   screen like a mirror, so the coach's left is matched by the player's right arm (see playerArms).
+// A move's score compares the player's error with the error of someone who just lets their arms hang. Standing still is 0
+// by definition, and a move that barely leaves that position hardly counts.
+const ARM = 0.55; // the coach's arm length (m)
+const REST = { l: [0.06, -0.52, 0.1, -0.98], r: [-0.06, -0.52, -0.1, -0.98] };
+export const LAGS = Array.from({ length: 15 }, (_, i) => -0.1 + i * 0.05); // people follow a little late: up to 0.6 s is fine
+
+export function coachArms(J) {
+  const o = {}; for (const s of ['l', 'r']) { const a = J[s + 'Sh'], e = J[s + 'El'], h = J[s + 'Ha']; o[s] = [(e[0] - a[0]) / ARM, (e[1] - a[1]) / ARM, (h[0] - a[0]) / ARM, (h[1] - a[1]) / ARM]; } return o;
+}
+const seen = (p) => p && (p.visibility ?? 1) > 0.5 && p.x > -0.02 && p.x < 1.02 && p.y > -0.02 && p.y < 1.02;
+const dist = (a, b, aspect) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+/** Torso height in the picture, or 0 if shoulders and hips aren't both visible. */
+export function torso(L, aspect) {
+  if (!L || ![11, 12, 23, 24].every(i => seen(L[i]))) return 0;
+  const m = (a, b) => ({ x: (L[a].x + L[b].x) / 2, y: (L[a].y + L[b].y) / 2 }); return dist(m(11, 12), m(23, 24), aspect);
+}
+/** Most people are near 1.05; anything far off is a bad measurement. */
+export const clampRatio = (r) => Math.max(0.95, Math.min(1.35, r));
+/** The longer visible arm / torso height in one picture. Arms pointing at the camera look short, so take a high percentile. */
+export function reach(L, aspect, T) { let m = 0; for (const [a, b, c] of [[11, 13, 15], [12, 14, 16]]) if (seen(L[a]) && seen(L[b]) && seen(L[c])) m = Math.max(m, dist(L[a], L[b], aspect) + dist(L[b], L[c], aspect)); return m / T; }
+/** Arm length / torso height, measured while both arms are held straight up. */
+export function armRatio(L, aspect) {
+  const t = torso(L, aspect); if (!t) return 0;
+  const len = (a, b, c) => dist(L[a], L[b], aspect) + dist(L[b], L[c], aspect); return clampRatio((len(11, 13, 15) + len(12, 14, 16)) / 2 / t);
+}
+/** Camera landmarks (not mirrored) -> arms. scale = arm length in picture heights. */
+export function playerArms(L, aspect, scale) {
+  const arm = (s, e, h) => (seen(L[s]) && seen(L[e]) && seen(L[h]) ? [-(L[e].x - L[s].x) * aspect / scale, -(L[e].y - L[s].y) / scale, -(L[h].x - L[s].x) * aspect / scale, -(L[h].y - L[s].y) / scale] : null);
+  return { l: arm(12, 14, 16), r: arm(11, 13, 15) };
+}
+const err2 = (a, b) => 0.35 * ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) + 0.65 * ((a[2] - b[2]) ** 2 + (a[3] - b[3]) ** 2);
+const toScore = (r) => Math.max(0, Math.min(1, (0.72 - r) / 0.44)); // within 28% of the "still" error = full marks
+
+/**
+ * samples: [{ t, arms }] in song seconds; coachAt(t) -> coach arms. Returns null if the player was out of view for most of it.
+ * { score 0..1, l, r (per side, null = not used or not seen), weight 0..1, lag }
+ */
+export function scoreMove(samples, from, to, coachAt) {
+  const S = samples.filter(s => s.t >= from - 0.1 && s.t <= to + 0.6); if (S.length < 4) return null;
+  if (S.filter(s => s.arms.l || s.arms.r).length < S.length * 0.5) return null;
+  let best = null;
+  for (const lag of LAGS) {
+    const E = { l: 0, r: 0 }, R = { l: 0, r: 0 }, N = { l: 0, r: 0 };
+    for (const s of S) { const t = s.t - lag; if (t < from || t > to) continue; const c = coachAt(t); for (const k of ['l', 'r']) if (s.arms[k]) { E[k] += err2(s.arms[k], c[k]); R[k] += err2(REST[k], c[k]); N[k]++; } }
+    if (N.l + N.r < 4) continue;
+    const mean = (A) => { let x = 0; for (const k of ['l', 'r']) if (N[k]) x += A[k] / N[k]; return x; }, still = mean(R), floor = Math.max(still, 0.12), ratio = Math.sqrt(mean(E) / floor) + 0.04 * Math.max(0, lag - 0.35) / 0.25;
+    if (!best || ratio < best.ratio) { const side = (k) => (N[k] >= 3 && R[k] / N[k] > 0.08 ? toScore(Math.sqrt(E[k] / R[k])) : null);
+      best = { ratio, score: toScore(ratio), l: side('l'), r: side('r'), weight: Math.min(1, still / 0.5), lag }; }
+  }
+  return best;
+}
+/** Is this arm right, right now? 0..1, allowing for reaction time. */
+export function liveMatch(arm, side, t, coachAt) { if (!arm) return 0; let e = 9; for (let lag = 0; lag <= 0.5; lag += 0.1) e = Math.min(e, err2(arm, coachAt(t - lag)[side])); return Math.max(0, Math.min(1, 1.25 - Math.sqrt(e) / 0.75)); }
+export const RATINGS = [['Perfect', 0.8], ['Great', 0.6], ['Good', 0.35], ['Miss', -1]];
+export const rate = (s) => RATINGS.find(r => s >= r[1])[0];
+export function total(moves) {
+  const M = moves.filter(m => m.res), W = M.reduce((a, m) => a + m.res.weight, 0), avg = (k) => { const X = M.filter(m => m.res[k] != null); return X.length ? X.reduce((a, m) => a + m.res[k], 0) / X.length : null; };
+  const lags = M.filter(m => m.res.score > 0.35).map(m => m.res.lag).sort((a, b) => a - b);
+  return { score: W ? M.reduce((a, m) => a + m.res.score * m.res.weight, 0) / W : 0, l: avg('l'), r: avg('r'), lag: lags.length ? lags[lags.length >> 1] : null, moves: M.length, unseen: moves.length - M.length,
+    counts: Object.fromEntries(RATINGS.map(([n]) => [n, M.filter(m => m.res.weight > 0.1 && rate(m.res.score) === n).length])) };
+}

@@ -31,6 +31,8 @@ Open http://127.0.0.1:8742/ for the game (add songs once; they stay in your list
 | `js/skeleton.js` | pose to joint positions, mirroring, cue-card pictograms |
 | `js/avatar.js` | puts the motion on a VRM avatar; keeps skirt and hair outside the limbs |
 | `js/title.js`, `js/library.js` | front page, and the song list kept in your browser (IndexedDB) |
+| `js/camera.js`, `js/tracker.worker.js` | webcam in, joint positions out; frames are read and thrown away |
+| `js/camplay.js`, `js/score.js` | Play mode: camera check, live feedback, result; the scoring maths |
 | `js/crew.js` | backup dancers: who joins, when, and the walk on and off |
 | `js/stageset.js` | the set: LED wall, neon arches, floor and confetti, driven by the song |
 | `tools/` | checks and build scripts |
@@ -49,10 +51,19 @@ menu shows our four dancers; add `?coaches=all` to the address for the earlier a
 thing the author uses locally is left out because its licence doesn't allow sharing it: a set of motion-capture test
 moves (AIST Dance DB). The game notices it's missing and uses the hand-made moves. You can load your own `.vrm` avatar.
 
+## Practice and Play
+
+**Practice** needs no camera. **Play** uses a webcam to follow your arms and scores how well they match the coach (legs
+aren't scored yet). Stand far enough back that your head, hips and raised hands fit in the picture, one person at a time.
+
+The camera picture never leaves your computer. Body tracking is a copy of Google's MediaPipe that runs in your browser,
+with its usage reporting to Google removed (see `vendor/mediapipe/README.md`), and the page's security policy only lets
+it contact the address it was loaded from. Browsers allow the camera only on `https` pages and on `127.0.0.1`.
+
 ## Checks
 
-`node tools/timing-check.mjs` (moves land on the beat), `node tools/steps-check.mjs` (planted feet don't slide) and
-`node tools/combo-check.mjs` (moves lead into each other) work from a plain download. The others need the motion-capture file.
+`node tools/timing-check.mjs` (moves land on the beat), `node tools/steps-check.mjs` (planted feet don't slide),
+`node tools/combo-check.mjs` (moves lead into each other) and `node tools/score-check.mjs` (standing still scores nothing) work from a plain download. The others need the motion-capture file.
 
 The browser-based checks need `cd _npm && npm install` and Google Chrome.
 

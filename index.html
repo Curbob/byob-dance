@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- The page may only talk to the place it was loaded from: no camera picture, song or usage data can go anywhere else. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-+mly31C+QQSAeXrtrKLIXFjPzAin+3Nu2O5/lqJcZv8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>BYOB Dance: bring your own beat</title>
 <link rel="icon" type="image/svg+xml" href="assets/brand/icon.svg">
 <style>
@@ -80,6 +82,21 @@
   @keyframes bop { 0%, 100% { transform: scaleY(1); } 12% { transform: scaleY(0.93) rotate(-2deg); } 50% { transform: scaleY(1); } 62% { transform: scaleY(0.93) rotate(2deg); } } @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { #logo .yy, #logo .rec { animation: none; } }
   body.titling #stage, body.titling #top, body.titling #bottom, body.titling #cues, body.titling #combo, body.titling #cuePanel, body.titling #banner { visibility: hidden; }
+  #pickMode { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 620px; margin-bottom: 22px; } #pickMode button { text-align: left; background: none; border: 2px solid var(--line); border-radius: 14px; padding: 14px 18px; color: #d8cfea; } #pickMode button:hover { background: #ffffff0c; }
+  #pickMode b { display: block; font-size: 20px; color: #fff; } #pickMode small { font-size: 13px; line-height: 1.35; display: block; margin-top: 2px; color: #bfb3d6; } #pickMode [aria-pressed=true] { border-color: var(--pink); background: #ff4fa31a; }
+  /* camera: big for the check, a small mirror in the corner while dancing */
+  #cam, #result { display: none; position: fixed; z-index: 6; }
+  #cam canvas { display: block; width: 100%; border-radius: 14px; background: #0a0418; }
+  body:is([data-cam=start], [data-cam=check], [data-cam=count], [data-cam=error]) #cam { display: block; inset: 0; z-index: 8; background: #0f0819f2; padding: 4vh 20px; overflow-y: auto; text-align: center; } body:is([data-cam=start], [data-cam=check], [data-cam=count], [data-cam=error]) #cam canvas { width: min(640px, 78vh, 100%); margin: 0 auto; }
+  body[data-cam=error] #cam canvas, body[data-cam=error] #camBar { display: none; }
+  #camSay { font-size: clamp(24px, 4vh, 40px); font-weight: 800; margin: 14px auto 12px; max-width: 26ch; line-height: 1.2; min-height: 2.4em; } body[data-cam=count] #camSay { font-size: 72px; color: #ffe14a; min-height: 0; } #camSay.bad { font-size: 24px; color: #ffb37a; margin-top: 20vh; }
+  #camBar { width: min(640px, 78vh, 100%); height: 8px; margin: 10px auto 0; border-radius: 4px; background: #ffffff14; overflow: hidden; } #camHold { display: block; height: 100%; width: 0; background: #88ff66; } #camNote { color: #a99cc4; font-size: 13px; margin-top: 16px; } #camHud { display: none; }
+  body[data-cam=dance] #cam { display: block; left: 16px; bottom: 176px; width: clamp(160px, 17vw, 260px); transition: transform 0.45s; } body[data-cam=dance].dancing #cam { transform: translateY(156px); } body[data-cam=dance] #cam :is(#camBar, #camSay, #camBtns, #camNote) { display: none; }
+  body[data-cam=dance] #camHud { display: flex; flex-direction: column-reverse; position: absolute; left: 4px; bottom: calc(100% + 8px); text-shadow: 0 2px 10px #000; } #camScore { font-size: 34px; font-weight: 900; font-variant-numeric: tabular-nums; } #camRate { font-size: 44px; font-weight: 900; line-height: 1.1; white-space: nowrap; } #camRate.pop { animation: pop 0.25s ease-out; } @keyframes pop { from { transform: scale(0.6); } 60% { transform: scale(1.15); } to { transform: none; } }
+  #camLost { position: absolute; inset: auto 0 0; background: #ff4fa3; color: #1a0b2e; font-weight: 800; font-size: 14px; text-align: center; padding: 5px; border-radius: 0 0 14px 14px; } #camLost[hidden] { display: none; }
+  body[data-cam=result] #result { display: flex; flex-direction: column; align-items: center; justify-content: center; inset: 0; z-index: 8; background: #0f0819e0; text-align: center; padding: 20px; } #resSong { font-size: 18px; color: #d8cfea; } #resScore { font-size: clamp(80px, 20vh, 170px); font-weight: 900; line-height: 1.1; color: #ffe14a; } #resLines p { margin: 4px 0; font-size: 18px; } #result .btns { display: flex; gap: 10px; margin: 24px 0 14px; } #result .btns button, #camBtns button { min-height: 46px; padding: 8px 20px; font-size: 16px; } #resSave { background: none; border: 0; color: #a99cc4; text-decoration: underline; min-height: 40px; }
+  body.titling :is(#cam, #result) { display: none !important; } @media (prefers-reduced-motion: reduce) { #camRate.pop { animation: none; } }
+  @media (max-width: 640px) { #pickMode { grid-template-columns: 1fr; } }
   @media (max-width: 640px) { .go { grid-template-columns: minmax(0, 1fr) 44px; gap: 10px; } .shape, .go .num:last-child { display: none; } .act { padding: 6px; } #tools { order: 3; width: 100%; } #find { flex: 1; width: auto; } .pick > span:nth-of-type(2) { margin-left: 0; } .keys { display: none; } }
   .row { display: flex; gap: 8px; align-items: center; } kbd { background: #fff2; border-radius: 4px; padding: 0 5px; font-size: 11px; }
 </style>
@@ -97,6 +114,21 @@
 <div id="combo"><span id="comboName"></span><span id="comboNote"></span><div id="counts"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i></div></div>
 <div id="cues"></div>
 <pre id="debug"></pre>
+
+<section id="cam" aria-label="Camera">
+  <canvas id="camView" width="480" height="360"></canvas>
+  <div id="camLost" hidden>I can't see your arms</div>
+  <div id="camHud"><span id="camScore"></span><span id="camRate"></span></div>
+  <div id="camBar"><i id="camHold"></i></div>
+  <p id="camSay" role="status"></p>
+  <div id="camBtns"><button id="camRetry" class="primary" type="button" hidden>Try again</button><button id="camPractice" type="button">Practice without the camera</button><button id="camBack" type="button">Songs</button></div>
+  <p id="camNote">Your picture stays on this computer. It isn't recorded or sent anywhere.</p>
+</section>
+<section id="result" aria-label="Result">
+  <small id="resSong"></small><div id="resScore"></div><div id="resLines"></div>
+  <div class="btns"><button id="resAgain" class="primary" type="button">Dance it again</button><button id="resBack" type="button">Songs</button></div>
+  <button id="resSave" type="button" title="Arm positions and scores as numbers. No pictures.">Save test numbers</button>
+</section>
 
 <div id="bottom">
   <canvas id="timeline"></canvas>
@@ -130,6 +162,7 @@
   <div class="page">
     <h1><svg id="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 310" role="img" aria-label="BYOB Dance"><title>BYOB Dance</title><g transform="rotate(-3 350 150) translate(4 22)"><g transform="translate(9 10)"><path d="M18 18 V182 H78 A42 42 0 0 0 78 98 H18 M78 98 A40 40 0 0 0 78 18 H18" transform="translate(0 0)" fill="none" stroke="#5b21d6" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(150 0)" fill="none" stroke="#5b21d6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 16 L44 72 L80 100 L116 72 L146 16" stroke-width="29.9"/><path d="M80 100 V122" stroke-width="37.4"/><path d="M78 122 L62 185 M82 122 L118 144 L112 185" stroke-width="27.2"/><circle cx="80" cy="33" r="23" fill="#5b21d6" stroke="none"/></g><circle cx="420" cy="100" r="100" fill="#5b21d6"/><path d="M18 18 V182 H78 A42 42 0 0 0 78 98 H18 M78 98 A40 40 0 0 0 78 18 H18" transform="translate(540 0)" fill="none" stroke="#5b21d6" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" /></g><path d="M18 18 V182 H78 A42 42 0 0 0 78 98 H18 M78 98 A40 40 0 0 0 78 18 H18" transform="translate(0 0)" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" /><g class="yy"><g transform="translate(150 0)" fill="none" stroke="#ff4fa3" stroke-linecap="round" stroke-linejoin="round"><path d="M14 16 L44 72 L80 100 L116 72 L146 16" stroke-width="29.9"/><path d="M80 100 V122" stroke-width="37.4"/><path d="M78 122 L62 185 M82 122 L118 144 L112 185" stroke-width="27.2"/><circle cx="80" cy="33" r="23" fill="#ff4fa3" stroke="none"/></g></g><g class="rec"><circle cx="420" cy="100" r="100" fill="#33ddff"/><circle cx="420" cy="100" r="84.0" fill="none" stroke="#0f0819" stroke-width="4.0" opacity=".55" stroke-dasharray="150.0 114.0" transform="rotate(-60 420 100)"/><circle cx="420" cy="100" r="70.0" fill="none" stroke="#0f0819" stroke-width="4.0" opacity=".55" stroke-dasharray="120.0 100.0" transform="rotate(20 420 100)"/><circle cx="420" cy="100" r="56.0" fill="none" stroke="#0f0819" stroke-width="4.0" opacity=".55" stroke-dasharray="110.0 66.0" transform="rotate(-20 420 100)"/><circle cx="420" cy="100" r="36.0" fill="#0f0819"/><circle cx="420" cy="100" r="27.0" fill="#ffe14a"/><circle cx="420" cy="100" r="7.0" fill="#0f0819"/></g><path d="M18 18 V182 H78 A42 42 0 0 0 78 98 H18 M78 98 A40 40 0 0 0 78 18 H18" transform="translate(540 0)" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round" /><path d="M0 0 V44 H12 A22 22 0 0 0 12 0 Z" transform="translate(8.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M0 44 L19 0 L38 44 M8 29 H30" transform="translate(166.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M0 44 V0 L32 44 V0" transform="translate(328.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M37 8 A22 22 0 1 0 37 36" transform="translate(484.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/><path d="M28 0 H0 V44 H28 M0 22 H23" transform="translate(646.0 232) scale(1)" fill="none" stroke="#ffe14a" stroke-width="12.0" stroke-linecap="round" stroke-linejoin="round"/></g></svg></h1>
     <p class="lead">Bring your own beat. Add a song and get a dance made for it.</p>
+    <div id="pickMode" role="group" aria-label="How to play"><button type="button" value="practice"><b>Practice</b><small>No camera. Learn the moves at your own pace.</small></button><button type="button" value="play"><b>Play</b><small>Your webcam follows your arms and scores them.</small></button></div>
     <div class="pick"><span>Dancer</span><div id="pickCoach" class="seg" role="group" aria-label="Dancer"></div><span>Level</span><div id="pickLevel" class="seg" role="group" aria-label="Level"></div></div>
 
     <div class="head"><h2>Your songs</h2><div id="tools" hidden><input id="find" type="search" placeholder="Find a song" aria-label="Find a song"><select id="sort" aria-label="Sort songs"><option value="recent">Recent first</option><option value="title">Title</option><option value="artist">Artist</option><option value="bpm">Slow to fast</option></select></div><button id="addSongs" class="primary" type="button">Add songs</button><input id="file" type="file" accept="audio/*,.mp3,.m4a,.flac,.ogg,.wav,.opus" multiple hidden></div>
@@ -141,7 +174,7 @@
     <div class="head"><h2>Starter songs</h2></div>
     <ul id="starters" class="songs"></ul>
 
-    <footer><p>Your music stays on this device and is never uploaded.<span id="kept"> The list lives in this browser: clearing its site data removes it.</span></p>
+    <footer><p>Your music and your camera picture stay on this device and are never uploaded.<span id="kept"> The list lives in this browser: clearing its site data removes it.</span></p>
       <p class="keys"><kbd>Space</kbd> play/pause <kbd>←</kbd><kbd>→</kbd> skip <kbd>M</kbd> mirror <kbd>F</kbd> fullscreen <kbd>Esc</kbd> back to songs</p>
       <div class="row" id="engineRow" hidden><span class="small">Beat engine (dev)</span><select id="method"><option value="custom">Custom JS</option><option value="essentia-degara">Essentia.js, Degara</option><option value="essentia">Essentia.js, Multifeature</option></select></div></footer>
   </div>

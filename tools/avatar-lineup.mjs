@@ -9,7 +9,7 @@ const page = await browser.newPage({ viewport: { width: 900, height: 760 } });
 const tiles = [];
 for (const c of list.split(',')) {
   await page.goto(`http://127.0.0.1:8742/index.html?sample=Enter_the_Party.mp3&t=64.1&coach=${c}${extra}`);
-  await page.waitForFunction('window.__ready===true', null, { timeout: 90000 });
+  await page.waitForFunction(() => window.__ready===true, null, { timeout: 90000 });
   await page.waitForTimeout(1500);
   const f = out.replace(/\.png$/, `-${c}.png`); await page.screenshot({ path: f, clip: { x: 260, y: 40, width: 380, height: 640 } });
   // washed-out metric over the figure area: share of near-white pixels and of pixels with low saturation+high luma

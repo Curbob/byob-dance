@@ -10,6 +10,7 @@ import { VrmDancer, AVATARS } from './avatar.js';
 import { Crew } from './crew.js';
 import { createTitle } from './title.js';
 import { getAudio } from './library.js';
+import { createCamPlay } from './camplay.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('stage')); window.__stage = stage;
@@ -92,16 +93,17 @@ const title = createTitle({
   async play(s, say) {
     audioCtx.resume(); const ask = openAsk; // (called from a click, so the browser lets us start sound)
     const ok = s.starter ? await loadSample(s.starter, say) : await getAudio(s.id).then(ab => ask === openAsk && loadSong(s.title, ab, s.artist || 'your song', s, say));
-    if (ok) { if (history.state?.view !== 'dance') history.pushState({ view: 'dance' }, ''); play(); } return ok;
+    if (ok) { if (history.state?.view !== 'dance') history.pushState({ view: 'dance' }, ''); if (title.mode === 'play') camPlay.begin(); else play(); } return ok;
   },
 });
-function toTitle() { openAsk++; stop(); S.previewT = null; document.exitFullscreen?.().catch?.(() => {}); title.show(); }
+function toTitle() { openAsk++; stop(); camPlay.stop(); S.previewT = null; document.exitFullscreen?.().catch?.(() => {}); title.show(); }
 function leaveDance() { if (history.state?.view === 'dance') history.back(); else toTitle(); }
 window.addEventListener('popstate', (e) => { if (e.state?.view === 'dance' && S.song) title.hide(); else if (!title.isOpen()) toTitle(); });
 fetch('music/manifest.json').then(r => r.json()).then(list => { manifest = list; }).catch(() => {}).then(() => boot());
 function rebuild() {
   if (!S.an) return;
   S.routine = buildRoutine(S.an, S.seed, { source: $('source').value, style: $('style').value, level: $('level').value, phrasing: $('phrasing').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
+  camPlay.restart();
   S.routine.song = { title: S.song.name, sha256: S.song.sha, duration: +S.song.duration.toFixed(2), bpm: S.an.bpm };
   const styleTxt = S.routine.genres.length && S.routine.source !== 'hand' ? ' · style: ' + S.routine.genres.map(g => GENRES[g]).join(' / ') : '';
   $('songTitle').textContent = S.song.name; $('songSub').textContent = `${S.an.bpm.toFixed(1)} BPM · ${S.an.segments.length} sections · ${LEVELS[S.routine.level].label}${styleTxt} · ${S.song.sub}`;
@@ -115,6 +117,13 @@ stage.onTooSlow = () => { if (!S.playing) return; $('stageKind').value = 'simple
 $('source').onchange = rebuild; $('style').onchange = rebuild; $('level').onchange = rebuild; $('phrasing').onchange = rebuild;
 $('btnNew').onclick = leaveDance;
 
+// ---------- play with the camera ----------
+const danceOpts = (t) => ({ mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', steps: $('motion').value === 'new', snap: S.snap });
+const camPlay = createCamPlay({ S, songTime: () => songTime(), play: () => play(), stop: () => stop(), rewind: () => { stop(); S.offset = 0; }, leave: () => leaveDance(),
+  poseAt: (t) => sampleRoutine(S.routine, S.an, beatPosition(S.an.beats, t), danceOpts(t)).pose,
+  timeOf: (b) => { const B = S.an.beats, i = Math.max(0, Math.min(B.length - 2, Math.floor(b))); return B[i] + (b - i) * (B[i + 1] - B[i]); } });
+window.__cam = camPlay;
+
 // ---------- transport ----------
 const latency = () => (audioCtx.outputLatency || audioCtx.baseLatency || 0);
 function songTime() {
@@ -127,7 +136,7 @@ function play() {
   audioCtx.resume();
   if (S.offset >= S.song.duration - 0.05) S.offset = 0;
   const src = audioCtx.createBufferSource(); src.buffer = S.song.buffer; src.connect(audioCtx.destination);
-  src.onended = () => { if (S.src === src && S.playing) { S.playing = false; S.offset = S.song.duration; $('play').textContent = '▶ Play'; } };
+  src.onended = () => { if (S.src === src && S.playing) { S.playing = false; S.offset = S.song.duration; $('play').textContent = '▶ Play'; camPlay.update(S.song.duration, true); } };
   const when = audioCtx.currentTime + 0.05;
   src.start(when, S.offset); S.src = src; S.startAt = when - S.offset; S.playing = true;
   S.nextClickBeat = Math.max(0, Math.ceil(beatPosition(S.an.beats, S.offset)));
@@ -138,7 +147,7 @@ function stop() {
   if (S.playing) S.offset = Math.max(0, audioCtx.currentTime - S.startAt);
   S.playing = false; $('play').textContent = '▶ Play';
 }
-function seek(t) { const was = S.playing; stop(); S.offset = Math.max(0, Math.min(S.song.duration, t)); if (was) play(); }
+function seek(t) { const was = S.playing; stop(); S.offset = Math.max(0, Math.min(S.song.duration, t)); camPlay.restart(); if (was) play(); } // (skipping starts the score again)
 $('play').onclick = () => (S.playing ? stop() : play());
 
 // metronome on detected beats — scheduled on the audio clock so it is sample-accurate against the music
@@ -175,6 +184,7 @@ $('btnExport').onclick = () => {
 window.addEventListener('keydown', (e) => {
   if (title.isOpen() || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'Escape') { if (!document.fullscreenElement) leaveDance(); return; }
+  if (camPlay.blocking) return; // camera check or result on screen
   if (e.code === 'Space') { e.preventDefault(); S.playing ? stop() : play(); }
   else if (e.code === 'ArrowRight' && S.song) seek(songTime() + 5);
   else if (e.code === 'ArrowLeft' && S.song) seek(songTime() - 5);
@@ -292,7 +302,7 @@ function frame() {
   scheduleClicks();
   const t = songTime(), an = S.an;
   const b = beatPosition(an.beats, t);
-  const opts = { mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', steps: $('motion').value === 'new', snap: S.snap };
+  const opts = danceOpts(t); camPlay.update(t);
   const s = sampleRoutine(S.routine, an, b, opts);
   const labels = [...new Set(an.segments.map(x => x.label))];
   const seg = s.segIdx >= 0 ? an.segments[s.segIdx] : null;

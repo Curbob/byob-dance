@@ -8,3 +8,4 @@
 | Anime avatars, the other files in `assets/avatars/` | VRoid Project, pixiv Inc. | CC0 ([pixiv's list](https://vroid.pixiv.help/hc/en-us/articles/4402614652569)), unmodified |
 | three.js (`vendor/three.module.js`, `vendor/jsm/`) | three.js authors | MIT |
 | three-vrm (`vendor/three-vrm.module.min.js`) | pixiv Inc. | MIT, see `vendor/three-vrm.LICENSE` |
+| Body tracking `vendor/mediapipe/` | Google LLC, MediaPipe Tasks Vision 1.5.0 + Pose Landmarker (lite) | Apache-2.0, **modified**: usage reporting removed, see its README |

@@ -83,9 +83,13 @@ export function createTitle(game) {
     const box = $(id), paint = () => { box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.value === sel.value)); };
     box.replaceChildren(...[...sel.options].filter(o => keep(o.value)).map(o => { const b = el('button', '', o.text); b.type = 'button'; b.value = o.value; b.onclick = () => { sel.value = o.value; sel.dispatchEvent(new Event('change')); paint(); }; return b; })); paint(); sel.addEventListener('change', paint); return paint;
   }
+  // practice (no camera) or play (camera + score); remembered
+  let mode = 'practice'; try { if (localStorage.getItem('byob.mode') === 'play') mode = 'play'; } catch { /* fine */ }
+  const modeBtns = [...$('pickMode').children], paintMode = () => modeBtns.forEach(b => b.setAttribute('aria-pressed', b.value === mode));
+  modeBtns.forEach(b => { b.onclick = () => { mode = b.value; try { localStorage.setItem('byob.mode', mode); } catch { /* fine */ } paintMode(); }; }); paintMode();
   const paints = [];
   const isOpen = () => !root.classList.contains('hidden');
   function show() { root.classList.remove('hidden'); document.body.classList.add('titling'); paints.forEach(f => f()); draw(); }
   function hide() { root.classList.add('hidden'); document.body.classList.remove('titling'); }
-  return { show, hide, isOpen, say, async start() { songs = await listSongs(); paints.push(choices('pickCoach', $('coach'), v => v !== 'file'), choices('pickLevel', $('level'), () => true)); draw(); } };
+  return { show, hide, isOpen, say, get mode() { return mode; }, async start() { songs = await listSongs(); paints.push(choices('pickCoach', $('coach'), v => v !== 'file'), choices('pickLevel', $('level'), () => true)); draw(); } };
 }
