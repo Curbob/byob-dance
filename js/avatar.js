@@ -118,14 +118,67 @@ export class VrmDancer {
     // spring-bone tuning for a dance game: VRoid skirts ship bouncy (drag 0.05, no gravity) and fly up on
     // every kick/turn. Make cloth heavy + damped; calm the bust jiggle too. Hair keeps its own settings.
     for (const j of (new URLSearchParams(location.search).has('rawcloth') ? [] : vrm.springBoneManager?.joints) || []) {
-      const n = j.bone.name, s = j.settings;
+      const n = j.bone.name, s = j.settings; if (/BYOB Dance/.test(vrm.meta?.author || '')) break; // ours ship tuned
       if (/Skirt/i.test(n)) { s.stiffness = Math.max(s.stiffness, 2.2); s.dragForce = 0.7; s.gravityPower = 0.8; s.gravityDir.set(0, -1, 0); }
       else if (/Bust/i.test(n)) { s.stiffness = Math.max(s.stiffness, 2.5); s.dragForce = 0.7; }
       else if (/Sleeve/i.test(n)) { s.dragForce = Math.max(s.dragForce, 0.4); }
     }
     vrm.springBoneManager?.reset?.();
+    this.setupKeepOut(vrm);
     this.ready = true; this.lastRoot = null; this.jd = false; this.glowMat = null;
     return vrm.meta;
+  }
+
+  /** Our coaches' skirt and ponytail: the chains, and the limbs they must stay outside of. */
+  setupKeepOut(vrm) {
+    this.soft = []; const H = (n) => vrm.humanoid.getRawBoneNode(n), by = {};
+    vrm.scene.traverse((o) => { const m = /^(skirt_\d+|hair_tail)_(\d+)$/.exec(o.name); if (m) (by[m[1]] ||= [])[+m[2] - 1] = o; });
+    const hips = H('hips'), wp = (o) => o.getWorldPosition(new THREE.Vector3()), legs = ['left', 'right'].map(s => [H(s + 'UpperLeg'), H(s + 'LowerLeg'), 0.122, 0.1]);
+    const hq = hips && hips.getWorldQuaternion(new THREE.Quaternion()).invert();
+    for (const k in by) {
+      const bones = by[k], skirt = k[0] === 's', last = bones[bones.length - 1];
+      const out = wp(bones[0]).sub(wp(hips)).setY(0).normalize().applyQuaternion(hq); // which way this strip of skirt faces, in hip space
+      // the chain ends one bone length past its last joint
+      const tip = new THREE.Object3D(); tip.position.copy(last.position); last.add(tip);
+      this.soft.push({ bones: [...bones, tip], skirt, out, caps: skirt ? legs : [[H('neck'), H('head'), 0.13, 0.15], [H('leftUpperArm'), H('leftLowerArm'), 0.125, 0.11], [H('upperChest') || H('chest'), H('neck'), 0.17, 0.13]] });
+    }
+    this.hipsRaw = hips; this.faceQ = new THREE.Quaternion(); this.hipsFaceInv = hq ? hq.clone() : new THREE.Quaternion();
+  }
+  /** Spring bones only collide at their joints and lag fast kicks: push whatever is still inside a limb back out. */
+  keepOut() {
+    if (!this.soft?.length) return;
+    const V = THREE.Vector3, a = new V(), b = new V(), ab = new V(), c = new V(), e = new V(), near = new V(), dir = new V(), s = new V(), q = new THREE.Quaternion(), hq = this.hipsRaw.getWorldQuaternion(new THREE.Quaternion()), pq = new THREE.Quaternion();
+    const down = new V(0, -1, 0).applyQuaternion(hq);
+    // the strips of skirt in front of a moving thigh swing with it, fading out round the other side
+    const hp = this.hipsRaw.getWorldPosition(new V()), o = new V(), sw = new THREE.Quaternion(), I = new THREE.Quaternion(), ramp = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    for (const ch of this.soft) {
+      if (!ch.skirt) continue;
+      o.copy(ch.out).applyQuaternion(hq); sw.identity();
+      for (const [A, B] of ch.caps) {
+        A.getWorldPosition(a); B.getWorldPosition(b); ab.subVectors(b, a).normalize();
+        c.copy(ab).addScaledVector(down, -ab.dot(down)); const amount = c.length(); if (amount < 0.02) continue; // leg straight down
+        const toward = o.dot(c) / amount, side = o.dot(dir.subVectors(a, hp).addScaledVector(down, -dir.dot(down)).normalize());
+        q.setFromUnitVectors(down, ab); pq.copy(I).slerp(q, 0.97 * ramp((toward + 0.15) / 0.75) * (0.3 + 0.7 * ramp((side + 0.75) / 0.6))); sw.premultiply(pq);
+      }
+      const bone = ch.bones[0]; bone.getWorldQuaternion(q).premultiply(sw); bone.parent.getWorldQuaternion(pq); bone.quaternion.copy(pq.invert().multiply(q)); bone.updateMatrix(); bone.updateMatrixWorld(true);
+    }
+    for (const ch of this.soft) for (let i = 0; i < ch.bones.length - 1; i++) {
+      const bone = ch.bones[i], child = ch.bones[i + 1]; bone.getWorldPosition(s); child.getWorldPosition(e); const len = e.distanceTo(s); let moved = false;
+      for (const [A, B, r0, r1] of ch.caps) {
+        A.getWorldPosition(a); B.getWorldPosition(b); ab.subVectors(b, a); const L2 = ab.lengthSq();
+        const t = Math.max(0, Math.min(1, c.subVectors(e, a).dot(ab) / L2)), R = r0 + (r1 - r0) * t; near.copy(a).addScaledVector(ab, t);
+        const d = e.distanceTo(near); if (d >= R) continue;
+        ab.normalize(); dir.subVectors(e, near);
+        // the skirt goes over the thigh: its outward side turns with the leg (front of the skirt -> top of a raised thigh)
+        if (ch.skirt) { c.copy(ch.out).applyQuaternion(hq).applyQuaternion(q.setFromUnitVectors(down, ab)); dir.multiplyScalar(0.25 / R).addScaledVector(c, 1.2); }
+        else dir.multiplyScalar(1 / R).addScaledVector(c.set(0, 0, -1).applyQuaternion(this.faceQ.copy(hq).multiply(this.hipsFaceInv)), 0.8); // hair goes behind the arm / neck
+        dir.addScaledVector(ab, -dir.dot(ab)); if (dir.lengthSq() < 1e-8) continue;
+        const k = Math.min(1, (R - d) / (0.35 * R)); e.lerp(near.addScaledVector(dir.normalize(), R), k * (2 - k)); moved = true;
+      }
+      if (!moved) continue;
+      child.getWorldPosition(c).sub(s).normalize(); e.sub(s).normalize(); q.setFromUnitVectors(c, e); // turn the bone so its end sits outside
+      bone.getWorldQuaternion(pq); q.multiply(pq); bone.parent.getWorldQuaternion(pq); bone.quaternion.copy(pq.invert().multiply(q)); bone.updateMatrix(); bone.updateMatrixWorld(true); // (spring bones have matrixAutoUpdate off)
+    }
   }
 
   footMin() {
@@ -232,6 +285,7 @@ export class VrmDancer {
     }
     // sub-step physics so low frame rates don't fling the cloth
     const n = Math.min(4, Math.ceil(dt / (1 / 60))); for (let i = 0; i < n; i++) this.vrm.update(dt / n);
+    this.keepOut();
     // hand trails
     const acc = new THREE.Color(color).offsetHSL(0.45, 0, 0.05); this.trailMat.color.copy(acc);
     if (this.glowMat) this.setGlow(color);
@@ -252,7 +306,7 @@ export class VrmDancer {
    */
   applyJDLook(glowColor = 0xff4fd8) {
     const vrm = this.vrm; if (!vrm || this.jd) return;
-    const ramp = new THREE.DataTexture(new Uint8Array([200, 200, 200, 255, 255, 255, 255, 255]), 2, 1, THREE.RGBAFormat);
+    const ramp = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 205, 205, 205, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
     ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
     const avg = (tex, fallback) => {
       try {
@@ -264,19 +318,21 @@ export class VrmDancer {
       } catch { return fallback.clone(); }
     };
     const cls = (name) => /(^|_)skin|SKIN/i.test(name) ? 'skin' : /CLOTH|^Cloth/i.test(name) ? 'cloth' : /HAIR|^Hair/i.test(name) ? 'hair' : 'other';
+    const ours = /BYOB Dance/.test(vrm.meta?.author || ''); // our own coaches: the colours are already designed, keep them
     const nameStr = String(vrm.meta?.name || vrm.meta?.title || 'coach'); let hs = 0; for (const ch of nameStr) hs = (hs * 31 + ch.charCodeAt(0)) >>> 0;
     const hue0 = [0.83, 0.5, 0.08, 0.33, 0.75, 0.58][hs % 6]; // magenta, cyan, orange, lime, purple, azure
     this.glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(glowColor).multiplyScalar(1.35), side: THREE.BackSide, toneMapped: false });
     this.glowMat.onBeforeCompile = (sh) => {
       sh.uniforms.thick = { value: 0.017 };
-      sh.vertexShader = 'uniform float thick;\n' + sh.vertexShader
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_SKINNING\ntransformed += normalize(normal) * thick; // bind-pose normal: skinning then rotates the offset with the limb\n#endif')
+      sh.vertexShader = 'uniform float thick;\nattribute float hullThin;\n' + sh.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_SKINNING\ntransformed += normalize(normal) * thick * (1.0 - hullThin); // bind-pose normal: skinning then rotates the offset with the limb\n#endif')
         // depth bias: push the hull slightly behind the surface so it only shows at the silhouette, not through
         // concave spots (eye sockets, lips, armpits) where back faces would otherwise poke in front
         .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z += 0.0003 * gl_Position.w;');
     };
     const meshes = []; vrm.scene.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
     const HIDDEN = new THREE.MeshBasicMaterial({ visible: false }); let skinLike = null;
+    for (const mesh of meshes) this.blankFace(mesh, ours);
     for (const mesh of meshes) {
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       let anyBody = false;
@@ -285,21 +341,22 @@ export class VrmDancer {
         if (/\(Outline\)/.test(mt.name || '') || mt.isOutline) return new THREE.MeshBasicMaterial({ visible: false }); // our glow hull replaces MToon outlines
         // coaches read as a blank pale mask: brows, lashes, mouth, teeth go (they also made glow rings on the face).
         // Eyes are painted skin instead of hidden: MakeHuman heads have open eye sockets the eyeballs fill.
-        if (/EYE|Eye/.test(mt.name || '') && k === 'other') { skinLike ||= new THREE.MeshToonMaterial({ color: new THREE.Color(0xf6f0ff).multiplyScalar(0.42), emissive: new THREE.Color(0xf6f0ff).multiplyScalar(0.66), gradientMap: ramp, name: 'EyesAsSkin' }); return skinLike; }
+        if (/EYE|Eye/.test(mt.name || '') && k === 'other') { skinLike ||= new THREE.MeshToonMaterial({ color: new THREE.Color(0xf6f0ff).multiplyScalar(0.5), emissive: new THREE.Color(0xf6f0ff).multiplyScalar(0.6), gradientMap: ramp, name: 'EyesAsSkin' }); return skinLike; }
         if (k === 'other' && /FACE|Face|Brow|Lash|Mouth|Teeth|Tongue/i.test(mt.name || '')) return HIDDEN;
         if (k === 'other') return mt;
         anyBody = true;
         const base = mt.color ? mt.color.clone() : new THREE.Color(1, 1, 1);
         let col;
         if (k === 'skin') col = new THREE.Color(0xf6f0ff);
-        else if (k === 'hair') { col = avg(mt.map, base); const h = {}; col.getHSL(h); col.setHSL(h.h, Math.min(1, h.s * 1.2), Math.min(0.32, h.l)); }
+        else if (k === 'hair') { col = avg(mt.map, base); const h = {}; col.getHSL(h); if (!ours) col.setHSL(h.h, Math.min(1, h.s * 1.2), Math.min(0.32, h.l)); }
+        else if (ours) col = base;
         else { col = avg(mt.map, base); const h = {}; col.getHSL(h);
           // dull garments (VRoid denim/navy/grey) get a per-coach neon palette by garment type, 
           if (h.s < 0.55 || h.l < 0.3) { const slot = /Top|Shirt|Vest|Jacket|Hood/i.test(mt.name) ? 0 : /Bottom|Pant|Skirt|Short|Legg/i.test(mt.name) ? 1 : /Shoe|Sock|Boot/i.test(mt.name) ? 2 : 3;
             col.setHSL((hue0 + [0, 0.5, 0.17, 0.75][slot]) % 1, 0.95, [0.55, 0.45, 0.6, 0.55][slot]); }
           else col.setHSL(h.h, Math.max(0.8, h.s), Math.min(0.62, Math.max(0.38, h.l))); }
         // mostly self-lit flat colour (reads as flat paint) + a little real light for volume; total ≤ ~0.93 so only the glow blooms
-        const nm = new THREE.MeshToonMaterial({ color: col.clone().multiplyScalar(0.42), emissive: col.clone().multiplyScalar(0.66), gradientMap: ramp, name: mt.name, transparent: mt.transparent, alphaTest: mt.alphaTest || (mt.transparent ? 0.5 : 0), side: mt.side });
+        const nm = new THREE.MeshToonMaterial({ color: col.clone().multiplyScalar(0.6), emissive: col.clone().multiplyScalar(0.66), gradientMap: ramp, name: mt.name, transparent: mt.transparent, alphaTest: mt.alphaTest || (mt.transparent ? 0.5 : 0), side: mt.side });
         if (mt.transparent || mt.alphaTest) nm.alphaMap = null, nm.map = mt.map; // keep cut-outs (hair strands) via the texture's alpha
         if (nm.map) { nm.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n  diffuseColor.a *= texture2D( map, vMapUv ).a;\n#endif'); }; }
         return nm;
@@ -315,6 +372,23 @@ export class VrmDancer {
       hull.frustumCulled = false; hull.renderOrder = -1; mesh.parent.add(hull);
     }
     this.jd = true;
+  }
+  /** Blank-mask face: no outline on the front of the face (it leaks through eye sockets and lips) and egg-smooth shading. */
+  blankFace(mesh, ours) {
+    const g = mesh.geometry, P = g.attributes.position, n = P.count, thin = new Float32Array(n); g.setAttribute('hullThin', new THREE.BufferAttribute(thin, 1));
+    const head = this.vrm.humanoid.getRawBoneNode('head'), hi = mesh.skeleton.bones.indexOf(head); if (!ours || hi < 0) return;
+    const SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, N = g.attributes.normal, mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material], face = new Set();
+    for (const gr of g.groups.length ? g.groups : [{ start: 0, count: g.index.count, materialIndex: 0 }]) if (/^Skin|^Eyes|^Face_Eye/.test(mats[gr.materialIndex].name || '')) for (let i = gr.start; i < gr.start + gr.count; i++) {
+      const v = g.index.getX(i); let w = 0; for (let k = 0; k < 4; k++) if (SI.getComponent(v, k) === hi) w += SW.getComponent(v, k); if (w > 0.6) face.add(v); }
+    if (!face.size) return;
+    const lo = new THREE.Vector3(1e9, 1e9, 1e9), up = lo.clone().negate(), v = new THREE.Vector3(), m = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const i of face) { v.fromBufferAttribute(P, i); lo.min(v); up.max(v); } c.addVectors(lo, up).multiplyScalar(0.5);
+    const toes = this.bone('leftToes'), foot = this.bone('leftFoot'), f = toes && foot ? Math.sign(mesh.worldToLocal(toes.getWorldPosition(new THREE.Vector3())).z - mesh.worldToLocal(foot.getWorldPosition(new THREE.Vector3())).z) || 1 : 1; // which way she faces in mesh space
+    for (const i of face) {
+      v.fromBufferAttribute(P, i).sub(c); const front = v.z * f / ((up.z - lo.z) / 2), k = Math.max(0, Math.min(1, (front + 0.05) / 0.35)), edge = Math.abs(v.x) / ((up.x - lo.x) / 2);
+      thin[i] = k * (edge > 0.86 ? 0 : 1);
+      m.fromBufferAttribute(N, i).lerp(v.normalize(), 0.92 * k).normalize(); N.setXYZ(i, m.x, m.y, m.z);
+    }
   }
   setGlow(color) { if (this.glowMat) this.glowMat.color.set(color).multiplyScalar(1.35); }
 }

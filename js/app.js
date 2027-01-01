@@ -9,7 +9,7 @@ import { Stage, NeonDancer } from './dancer.js';
 import { VrmDancer, AVATARS } from './avatar.js';
 
 const $ = (id) => document.getElementById(id);
-const stage = new Stage($('stage'));
+const stage = new Stage($('stage')); window.__stage = stage;
 // ---------- coach: VRM anime avatar (default) or the procedural toon figure ----------
 const vrmCoach = new VrmDancer(stage.scene, stage.camera); window.__vrmCoach = vrmCoach;
 const neonCoach = new NeonDancer(stage.scene);
@@ -113,6 +113,8 @@ function rebuild() {
   cueEls.forEach(c => c.key = ''); updateDebug();
 }
 for (const [code, nm] of Object.entries(GENRES)) { const o = document.createElement('option'); o.value = code; o.textContent = nm; $('style').appendChild(o); }
+$('stageKind').onchange = () => { stage.setStage($('stageKind').value); stage.onTooSlow = null; }; // an explicit choice sticks
+stage.onTooSlow = () => { if (!S.playing) return; $('stageKind').value = 'simple'; stage.setStage('simple'); showBanner('Simple stage: smoother here', '#ffffff'); };
 $('source').onchange = rebuild; $('style').onchange = rebuild; $('level').onchange = rebuild; $('phrasing').onchange = rebuild;
 $('btnNew').onclick = () => { stop(); $('start').classList.remove('hidden'); $('sample').value = ''; $('file').value = ''; };
 
@@ -270,6 +272,15 @@ function drawCombo(b, s) {
 }
 function fmt(t) { t = Math.max(0, t); return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }
 
+// controls step aside while you dance: any mouse move, tap or key brings them back
+let uiTimer = 0;
+function wakeUI() { document.body.classList.remove('dancing'); stage.uiTarget = 1; clearTimeout(uiTimer); uiTimer = setTimeout(sleepUI, 2600); }
+function sleepUI() {
+  if (!S.playing || $('debug').classList.contains('show') || ['SELECT', 'INPUT'].includes(document.activeElement?.tagName) && $('bottom').matches(':hover')) { uiTimer = setTimeout(sleepUI, 1500); return; }
+  document.activeElement?.blur?.(); document.body.classList.add('dancing'); stage.uiTarget = 0;
+}
+let mx = 0, my = 0; window.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - mx) + Math.abs(e.clientY - my) > 4) wakeUI(); mx = e.clientX; my = e.clientY; });
+window.addEventListener('pointerdown', wakeUI); window.addEventListener('keydown', wakeUI); wakeUI();
 let bannerTimer = 0;
 function showBanner(text, color) { const b = $('banner'); b.textContent = text; b.style.color = color; b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), 1600); }
 
@@ -287,7 +298,9 @@ function frame() {
   const seg = s.segIdx >= 0 ? an.segments[s.segIdx] : null;
   const color = seg ? PALETTE[labels.indexOf(seg.label) % PALETTE.length] : '#ff66cc';
   const goldNow = s.entry && s.entry.gold;
-  stage.render(s.pose, { beatPhase: ((b % 1) + 1) % 1, color: goldNow ? '#ffc93c' : color, beat: b });
+  // run-up: the last 4 beats before a chorus
+  const ns = an.segments[s.segIdx + 1], toChorus = ns?.role === 'chorus' && seg?.role !== 'chorus' && an.bars[ns.startBar] ? an.bars[ns.startBar].beatIdx - b : 99;
+  stage.render(s.pose, { beatPhase: ((b % 1) + 1) % 1, color: goldNow ? '#ffc93c' : color, beat: b, role: seg?.role || 'intro', energy: seg?.energy ?? 0.3, gold: !!goldNow, build: Math.max(0, Math.min(1, 1 - toChorus / 4)), live: S.playing || S.previewT != null });
   document.documentElement.style.setProperty('--accent', color);
   if (goldNow && S.lastGold !== s.idx) { S.lastGold = s.idx; if (S.playing || S.previewT != null) showBanner('★ Star Move ★', '#ffd54a'); }
   if (s.segIdx !== S.lastSeg) {
@@ -295,7 +308,7 @@ function frame() {
     $('section').textContent = seg ? `${ROLE_NAME[seg.role] || seg.role} · ${seg.label}` : 'intro';
     if (seg && (S.playing || S.previewT != null)) showBanner(ROLE_NAME[seg.role] || seg.label, color);
   }
-  drawCues(b, s); drawCombo(b, s);
+  drawCues(b, s); drawCombo(b, s); $('cuePanel').style.display = 'block';
   $('time').textContent = `${fmt(t)} / ${fmt(S.song.duration)}`;
   drawTimeline(Math.max(0, t));
 }
@@ -319,6 +332,7 @@ async function boot() {
   await loadCuration();
   try { await loadMocap(); $('credit').textContent = `${MOCAP_INFO.count} mocap moves · ${MOCAP_INFO.attribution}`; }
   catch (e) { console.warn('mocap moves unavailable', e); $('source').value = 'hand'; }
+  if (q.get('stage')) { $('stageKind').value = q.get('stage'); stage.setStage(q.get('stage')); }
   if (q.get('motion')) $('motion').value = q.get('motion');
   if (q.get('snap')) { S.snap = +q.get('snap'); $('snap').value = S.snap; }
   if (q.get('source')) $('source').value = q.get('source');

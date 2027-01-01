@@ -6,6 +6,7 @@ import { RenderPass } from '../vendor/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../vendor/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
 import { solve, REST } from './skeleton.js';
+import { StageSet } from './stageset.js';
 
 const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 
@@ -46,9 +47,12 @@ export class Stage {
       return { mesh, phase: i * 1.7, alt: i % 2 };
     });
 
+    this.set = new StageSet(this.scene); this.full = true; this.ui = 1; this.uiTarget = 1; this.push = 0;
     this.dancer = new Dancer(this.scene);
+    this.setStage('full');
 
     this.composer = new EffectComposer(this.renderer);
+    for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) t.samples = 4; // smooth edges
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.18, 0.4, 0.96); // toon: keep bloom for lights/trails, not skin
     this.composer.addPass(this.bloom);
@@ -63,6 +67,26 @@ export class Stage {
     this.camera.aspect = w / h;
     this.camera.fov = w / h < 1 ? 32 / Math.max(0.55, w / h) : 32; // keep full figure in frame on portrait screens
     this.camera.updateProjectionMatrix();
+  }
+  /** 'full' = the song-driven set, 'simple' = the plain beams-and-disc stage (lighter on slow machines). */
+  setStage(kind) { this.full = kind !== 'simple'; this.set.visible = this.full; for (const m of [this.floor, this.ring, ...this.beams.map(b => b.mesh)]) m.visible = !this.full; this._bgColor = null; }
+  /** Keep the whole dancer in frame, as large as fits; make room for the controls while they are showing. */
+  frameCoach(dt, info) {
+    this.ui += (this.uiTarget - this.ui) * (1 - Math.exp(-dt * 5));
+    const gold = info.gold ? 1 : 0; this.push += (gold - this.push) * (1 - Math.exp(-dt * (gold ? 3 : 1.5)));
+    const cam = this.camera, el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, tan = Math.tan(cam.fov * Math.PI / 360);
+    const D = Math.max(1.43 / tan, 1.12 / (tan * Math.max(0.3, w / h))) * (1 + 0.24 * this.ui) * (1 - 0.05 * this.push), sway = Math.sin((info.beat || 0) * Math.PI / 32);
+    cam.position.set(0.28 * sway, 1.02, D); cam.lookAt(0, 1.13, 0);
+    const wide = w / h > 1.25; cam.setViewOffset(w, h, wide ? w * 0.03 : 0, h * (0.085 * this.ui), w, h); // a little left of centre: the cue cards are on the right
+  }
+  /** Drop the render resolution when the machine can't keep up, rather than dropping frames. */
+  autoQuality(dt) {
+    this._avg = (this._avg ?? 0.016) * 0.97 + dt * 0.03; this._since = (this._since || 0) + dt; if (this._since < 2.5 || document.hidden) return;
+    const r = this.renderer.getPixelRatio(), max = Math.min(2, window.devicePixelRatio); let to = r;
+    if (this._avg > 0.0215) to = Math.max(0.7, r - 0.25); else if (this._avg < 0.0172 && r < max && !this._capped) to = Math.min(max, r + 0.25);
+    // already at the lowest resolution and still under ~28 fps for 10 s: fall back to the simple stage
+    this._slow = r <= 0.75 && this._avg > 0.036 ? (this._slow || 0) + 1 : 0; if (this._slow >= 4 && this.full && this.onTooSlow) { this._slow = 0; this.onTooSlow(); }
+    if (to !== r) { if (to > r) this._tried = to; else if (this._tried === r) this._capped = true; this.renderer.setPixelRatio(to); this.composer.setPixelRatio(to); this.resize(); } this._since = 0;
   }
   setBackground(color) {
     if (this._bgColor === color) return; this._bgColor = color;
@@ -84,8 +108,10 @@ export class Stage {
     this.hemi.intensity = L.hemi; this.key.intensity = L.key; this.rimL.intensity = this.rimR.intensity = L.rim;
     this.renderer.toneMappingExposure = L.exp; this.bloom.strength = L.bloom; this.look = kind;
   }
-  render(pose, { beatPhase = 0, color = '#ff66cc', beat = 0 } = {}) {
-    const now = performance.now(), dt = Math.min(0.05, (now - this._last) / 1000); this._last = now;
+  render(pose, { beatPhase = 0, color = '#ff66cc', beat = 0, role = 'verse', energy = 0.4, gold = false, build = 0, live = false } = {}) {
+    const now = performance.now(), raw = (now - this._last) / 1000, dt = Math.min(0.05, raw); this._last = now;
+    this.autoQuality(Math.min(0.2, raw)); this.frameCoach(dt, { gold: this.full && gold, beat });
+    if (this.full) { const J = solve(pose); this.set.update({ beat, color, role, energy, gold, build, live }, ['l', 'r'].map(s => [(J[s + 'An'][0] + J[s + 'Toe'][0]) / 2, Math.max(0, J[s + 'Toe'][1] - 0.035), (J[s + 'An'][2] + J[s + 'Toe'][2]) / 2]), dt); }
     this.setBackground(color);
     if (this.coach) this.coach.update(pose, color, dt); else this.dancer.update(pose, color, dt);
     const pulse = Math.pow(1 - beatPhase, 3), col = new THREE.Color(color), comp = col.clone().offsetHSL(0.5, 0, 0);

@@ -26,12 +26,15 @@ Open http://127.0.0.1:8742/ for the game or http://127.0.0.1:8742/moves.html for
 | `js/choreo.js` | builds the routine from the song's structure, then samples it smoothly |
 | `js/steps.js` | footwork: which foot is planted, which one steps, and the leg bending to match |
 | `js/skeleton.js` | pose to joint positions, mirroring, cue-card pictograms |
-| `js/avatar.js` | puts the motion on a VRM avatar |
+| `js/avatar.js` | puts the motion on a VRM avatar; keeps skirt and hair outside the limbs |
+| `js/stageset.js` | the set: LED wall, neon arches, floor and confetti, driven by the song |
 | `tools/` | checks and build scripts |
 
 Motion controls: **Snap** sets how sharply the coach hits each pose. **Motion** (`N` key) switches between the current
 motion and two earlier versions, for comparison. **Routine** (`R` key) switches between 8-count combos and the earlier
-one-move-at-a-time routines. In the move library, set Source to "8-count combos" to watch each one and keep or drop it.
+one-move-at-a-time routines. **Stage** switches between the full show and a plain stage for slow machines; the game lowers
+its resolution, then the stage, by itself if it can't keep up. The controls fade while a song plays: move the mouse to get
+them back. In the move library, set Source to "8-count combos" to watch each one and keep or drop it.
 
 ## What you get from a download
 

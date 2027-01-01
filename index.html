@@ -27,6 +27,7 @@
   .cue .nm { font-weight: 800; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -14px; text-shadow: 0 1px 3px #000; }
   .cue.gold canvas { background: #3a2a00cc; box-shadow: 0 0 16px #ffc93c; } .cue.gold .nm { color: #ffd54a; }
   #combo { position: fixed; right: 18px; bottom: 338px; width: 370px; padding-left: 12px; pointer-events: none; text-shadow: 0 2px 8px #000a; }
+  #cuePanel { position: fixed; right: 10px; bottom: 172px; width: 386px; height: 236px; border-radius: 18px; background: linear-gradient(180deg, #0a0418b8, #0a041888); pointer-events: none; transition: transform 0.45s; display: none; }
   #comboName { font-size: 18px; font-weight: 800; } #comboNote { font-size: 12px; opacity: 0.85; margin-left: 8px; font-weight: 600; }
   #counts { display: flex; gap: 6px; margin-top: 5px; } #counts i { width: 24px; height: 24px; border-radius: 50%; background: #ffffff1f; font: 700 12px/24px system-ui; text-align: center; color: #fffa; }
   #counts i.hit { background: var(--accent); color: #1a0b2e; } #counts i:nth-child(5) { margin-left: 8px; }
@@ -44,6 +45,11 @@
 
   #debug { position: fixed; left: 18px; top: 64px; width: 330px; max-height: 60vh; overflow: auto; background: #000b; border: 1px solid #fff2; border-radius: 10px; padding: 10px; font: 11px/1.4 ui-monospace, monospace; display: none; white-space: pre-wrap; }
   #debug.show { display: block; }
+
+  /* while dancing: controls fade out, cues drop into the corner */
+  #bottom, #top { transition: opacity 0.35s, transform 0.35s; } #cues, #combo { transition: transform 0.45s; }
+  body.dancing { cursor: none; } body.dancing #bottom { opacity: 0; transform: translateY(40px); pointer-events: none; } body.dancing #top { opacity: 0.55; }
+  body.dancing #cues, body.dancing #combo, body.dancing #cuePanel { transform: translateY(150px); }
 
   /* start overlay */
   #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0009; backdrop-filter: blur(6px); z-index: 10; }
@@ -67,6 +73,7 @@
   <div id="section">ready</div>
 </div>
 <div id="banner"></div>
+<div id="cuePanel"></div>
 <div id="combo"><span id="comboName"></span><span id="comboNote"></span><div id="counts"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i></div></div>
 <div id="cues"></div>
 <pre id="debug"></pre>
@@ -87,6 +94,7 @@
     <label class="small" title="8-count combos: moves that flow into each other, learned and repeated as a set (R)">Routine <select id="phrasing"><option value="combo">8-count combos</option><option value="single">Single moves (before)</option></select></label>
     <label class="small">Moves <select id="source"><option value="mix">Mocap + hand-made</option><option value="mocap">Mocap only</option><option value="hand">Hand-made only</option></select></label>
     <label class="small" hidden>Style <select id="style"><option value="auto">Auto (all styles, arm-led)</option></select></label>
+    <label class="small" title="Simple is lighter on slow machines">Stage <select id="stageKind"><option value="full">Full show</option><option value="simple">Simple (before)</option></select></label>
     <label class="small">Coach <select id="coach"></select></label>
     <label class="small" title="Flat neon look for 3D avatars: pale skin, flat bright clothes, glowing outline"><input id="jdLook" type="checkbox" checked> Neon look</label>
     <input id="vrmFile" type="file" accept=".vrm" hidden>
