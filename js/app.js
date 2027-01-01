@@ -7,14 +7,20 @@ import { GENRES } from './choreo.js';
 import { drawPictogram } from './skeleton.js';
 import { Stage, NeonDancer } from './dancer.js';
 import { VrmDancer, AVATARS } from './avatar.js';
+import { Crew } from './crew.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('stage')); window.__stage = stage;
 // ---------- coach: VRM anime avatar (default) or the procedural toon figure ----------
 const vrmCoach = new VrmDancer(stage.scene, stage.camera); window.__vrmCoach = vrmCoach;
 const neonCoach = new NeonDancer(stage.scene);
+const crew = stage.crew = new Crew(stage); window.__crew = crew;
+const castCrew = () => { if (crew.on && S.song) return crew.cast($('coach').value, S.seed); };
 { const lk = new URLSearchParams(location.search).get('look'); if (lk) { const [hemi, key, rim, exp, bloom] = lk.split(',').map(Number); stage.vrmLook = { hemi, key, rim, exp, bloom }; } }
-async function setCoach(v, buf = null) {
+// One load at a time, and only the latest choice: otherwise whichever file finishes last would win.
+let coachJob = Promise.resolve(), coachAsk = 0;
+function setCoach(v, buf = null) { const ask = ++coachAsk; return (coachJob = coachJob.then(() => (ask === coachAsk ? loadCoach(v, buf) : undefined))); }
+async function loadCoach(v, buf) {
   const useToon = () => { stage.coach = null; stage.dancer.group.visible = true; vrmCoach.visible = false; neonCoach.visible = false; stage.setLook('toon'); };
   if (v === 'toon') return useToon();
   if (v === 'neon') { stage.coach = neonCoach; stage.dancer.group.visible = false; vrmCoach.visible = false; neonCoach.visible = true; stage.setLook('neon'); window.__coach = { ok: true, name: 'Neon' }; return; }
@@ -23,7 +29,7 @@ async function setCoach(v, buf = null) {
     const meta = await vrmCoach.load(buf || AVATARS[v].file);
     const jd = $('jdLook').checked; if (jd) vrmCoach.applyJDLook();
     stage.dancer.group.visible = false; neonCoach.visible = false; vrmCoach.visible = true; stage.coach = vrmCoach; stage.setLook(jd ? 'jd' : 'vrm');
-    window.__coach = { ok: true, name: meta?.name || meta?.title, license: meta?.licenseName || meta?.licenseUrl };
+    window.__coach = { ok: true, name: meta?.name || meta?.title, license: meta?.licenseName || meta?.licenseUrl }; castCrew();
     status?.('');
   } catch (e) { console.error('coach load failed', e); window.__coach = { ok: false, err: String(e) }; pickCoach('toon'); useToon(); status?.('Avatar failed to load: ' + e.message); }
 }
@@ -74,7 +80,7 @@ async function loadSong(name, ab, sub = '') {
   S.seed = parseInt(sha.slice(0, 8), 16);
   S.song = { name, sub, sha, buffer, duration: buffer.duration };
   S.an = an; rebuild();
-  drawTimelineBase();
+  drawTimelineBase(); castCrew();
   $('start').classList.add('hidden'); status('');
   return S.routine;
 }
@@ -117,6 +123,8 @@ function rebuild() {
   cueEls.forEach(c => c.key = ''); updateDebug();
 }
 for (const [code, nm] of Object.entries(GENRES)) { const o = document.createElement('option'); o.value = code; o.textContent = nm; $('style').appendChild(o); }
+$('crewOn').onchange = () => { crew.on = $('crewOn').checked; stage.onCrewDropped = null; castCrew(); };
+stage.onCrewDropped = () => { $('crewOn').checked = false; showBanner('Solo: smoother here', '#ffffff'); };
 $('stageKind').onchange = () => { stage.setStage($('stageKind').value); stage.onTooSlow = null; }; // an explicit choice sticks
 stage.onTooSlow = () => { if (!S.playing) return; $('stageKind').value = 'simple'; stage.setStage('simple'); showBanner('Simple stage: smoother here', '#ffffff'); };
 $('source').onchange = rebuild; $('style').onchange = rebuild; $('level').onchange = rebuild; $('phrasing').onchange = rebuild;
@@ -297,14 +305,15 @@ function frame() {
   scheduleClicks();
   const t = songTime(), an = S.an;
   const b = beatPosition(an.beats, t);
-  const s = sampleRoutine(S.routine, an, b, { mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', steps: $('motion').value === 'new', snap: S.snap });
+  const opts = { mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', steps: $('motion').value === 'new', snap: S.snap };
+  const s = sampleRoutine(S.routine, an, b, opts);
   const labels = [...new Set(an.segments.map(x => x.label))];
   const seg = s.segIdx >= 0 ? an.segments[s.segIdx] : null;
   const color = seg ? PALETTE[labels.indexOf(seg.label) % PALETTE.length] : '#ff66cc';
   const goldNow = s.entry && s.entry.gold;
   // run-up: the last 4 beats before a chorus
   const ns = an.segments[s.segIdx + 1], toChorus = ns?.role === 'chorus' && seg?.role !== 'chorus' && an.bars[ns.startBar] ? an.bars[ns.startBar].beatIdx - b : 99;
-  stage.render(s.pose, { beatPhase: ((b % 1) + 1) % 1, color: goldNow ? '#ffc93c' : color, beat: b, role: seg?.role || 'intro', energy: seg?.energy ?? 0.3, gold: !!goldNow, build: Math.max(0, Math.min(1, 1 - toChorus / 4)), live: S.playing || S.previewT != null });
+  stage.render(s.pose, { beatPhase: ((b % 1) + 1) % 1, color: goldNow ? '#ffc93c' : color, beat: b, role: seg?.role || 'intro', energy: seg?.energy ?? 0.3, gold: !!goldNow, build: Math.max(0, Math.min(1, 1 - toChorus / 4)), live: S.playing || S.previewT != null, show: { routine: S.routine, an, b, opts } });
   document.documentElement.style.setProperty('--accent', color);
   if (goldNow && S.lastGold !== s.idx) { S.lastGold = s.idx; if (S.playing || S.previewT != null) showBanner('★ Star Move ★', '#ffd54a'); }
   if (s.segIdx !== S.lastSeg) {
@@ -337,6 +346,7 @@ async function boot() {
   try { await loadMocap(); $('credit').textContent = `${MOCAP_INFO.count} mocap moves · ${MOCAP_INFO.attribution}`; }
   catch (e) { console.warn('mocap moves unavailable', e); $('source').value = 'hand'; }
   if (q.get('stage')) { $('stageKind').value = q.get('stage'); stage.setStage(q.get('stage')); }
+  if (q.get('crew') === '0') { $('crewOn').checked = false; crew.on = false; }
   if (q.get('motion')) $('motion').value = q.get('motion');
   if (q.get('snap')) { S.snap = +q.get('snap'); $('snap').value = S.snap; }
   if (q.get('source')) $('source').value = q.get('source');

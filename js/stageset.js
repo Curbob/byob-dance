@@ -41,7 +41,7 @@ export class StageSet {
   constructor(scene) {
     this.group = new THREE.Group(); scene.add(this.group);
     const U = this.U = { uBeat: { value: 0 }, uTime: { value: 0 }, uVerse: { value: 1 }, uChorus: { value: 0 }, uBridge: { value: 0 }, uGold: { value: 0 }, uBuild: { value: 0 }, uEnergy: { value: 0.5 }, uFlash: { value: 0 },
-      uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() }, uD: { value: new THREE.Color() }, uFeet: { value: [new THREE.Vector3(), new THREE.Vector3()] } };
+      uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() }, uD: { value: new THREE.Color() }, uFeet: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, 99)) } };
     // ---- LED wall
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(WALL.w, WALL.h), new THREE.ShaderMaterial({ uniforms: U, depthWrite: false,
       vertexShader: 'varying vec2 vW; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); vW = p.xy - vec2(0.0, 1.35); gl_Position = projectionMatrix * viewMatrix * p; }',
@@ -53,7 +53,7 @@ export class StageSet {
     // ---- floor: glowing tiles + a true mirror of the wall picture + soft shadows under the feet
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(WALL.w, 9.6), new THREE.ShaderMaterial({ uniforms: U, transparent: true,
       vertexShader: 'varying vec3 vP; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
-      fragmentShader: `varying vec3 vP; uniform vec3 uFeet[2]; ${PICTURE}
+      fragmentShader: `varying vec3 vP; uniform vec3 uFeet[6]; ${PICTURE}
         void main(){
           vec3 d = normalize(vP - cameraPosition); d.y = -d.y; float s = (${WALL.z.toFixed(1)} - vP.z) / min(d.z, -0.001); vec3 hit = vP + d * s;
           float fres = mix(0.22, 0.75, pow(1.0 - abs(d.y), 3.0));
@@ -65,7 +65,7 @@ export class StageSet {
           vec3 tc = mix(mix(uA, uB, mod(id.x + id.y, 2.0)), vec3(1.0, 0.72, 0.15), uGold);
           float fade = smoothstep(4.6, 1.2, length(vP.xz * vec2(0.8, 1.0)));
           c += tc * (lit * inside + edge * (0.10 + 0.22 * pulse)) * fade;
-          for (int i = 0; i < 2; i++) { vec2 q = (vP.xz - uFeet[i].xz - vec2(0.0, 0.05)) * vec2(1.0, 0.8); float hgt = uFeet[i].y; c *= 1.0 - 0.72 * exp(-dot(q, q) / (0.045 + 0.08 * hgt)) / (1.0 + 4.0 * hgt); }
+          for (int i = 0; i < 6; i++) { vec2 q = (vP.xz - uFeet[i].xz - vec2(0.0, 0.05)) * vec2(1.0, 0.8); float hgt = uFeet[i].y; c *= 1.0 - 0.72 * exp(-dot(q, q) / (0.045 + 0.08 * hgt)) / (1.0 + 4.0 * hgt); }
           gl_FragColor = vec4(c, 0.86);
           #include <colorspace_fragment>
         }` }));
@@ -109,7 +109,7 @@ export class StageSet {
     const k = 1 - Math.exp(-dt * (role === 'chorus' || role === 'gold' ? 14 : 4)), T = { uVerse: role === 'verse', uChorus: role === 'chorus', uBridge: role === 'bridge', uGold: role === 'gold' };
     for (const n in T) { this.w[n] += (+T[n] - this.w[n]) * k; U[n].value = this.w[n]; }
     this.flash *= Math.exp(-dt * 5); U.uFlash.value = this.flash; U.uBeat.value = Math.max(0, info.beat); U.uTime.value = Math.max(0, info.beat) * 0.5; U.uEnergy.value = info.energy; U.uBuild.value = role === 'chorus' || role === 'gold' ? 0 : info.build;
-    feet.forEach((f, i) => U.uFeet.value[i].set(f[0], f[1], f[2]));
+    U.uFeet.value.forEach((v, i) => feet[i] ? v.set(...feet[i]) : v.set(0, 0, 99));
     // arches: a light runs back to front on the beat; all on in the chorus
     const ph = ((info.beat % 1) + 1) % 1, hit = Math.pow(1 - ph, 2), step = ((Math.floor(info.beat) % 4) + 4) % 4, c = this._c;
     for (const a of this.arches) {

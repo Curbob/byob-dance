@@ -74,10 +74,11 @@ export class Stage {
   frameCoach(dt, info) {
     this.ui += (this.uiTarget - this.ui) * (1 - Math.exp(-dt * 5));
     const gold = info.gold ? 1 : 0; this.push += (gold - this.push) * (1 - Math.exp(-dt * (gold ? 3 : 1.5)));
+    const crew = this.crew?.present || 0; // three on stage: a step back, and over to the left of the cue cards
     const cam = this.camera, el = this.renderer.domElement, w = el.clientWidth, h = el.clientHeight, tan = Math.tan(cam.fov * Math.PI / 360);
-    const D = Math.max(1.43 / tan, 1.12 / (tan * Math.max(0.3, w / h))) * (1 + 0.24 * this.ui) * (1 - 0.05 * this.push), sway = Math.sin((info.beat || 0) * Math.PI / 32);
+    const D = Math.max(1.43 / tan, 1.12 / (tan * Math.max(0.3, w / h))) * (1 + 0.24 * this.ui) * (1 - 0.05 * this.push) * (1 + 0.06 * crew), sway = Math.sin((info.beat || 0) * Math.PI / 32);
     cam.position.set(0.28 * sway, 1.02, D); cam.lookAt(0, 1.13, 0);
-    const wide = w / h > 1.25; cam.setViewOffset(w, h, wide ? w * 0.03 : 0, h * (0.085 * this.ui), w, h); // a little left of centre: the cue cards are on the right
+    const wide = w / h > 1.25; cam.setViewOffset(w, h, wide ? w * (0.03 + 0.035 * crew) : 0, h * (0.085 * this.ui), w, h); // a little left of centre: the cue cards are on the right
   }
   /** Drop the render resolution when the machine can't keep up, rather than dropping frames. */
   autoQuality(dt) {
@@ -85,7 +86,8 @@ export class Stage {
     const r = this.renderer.getPixelRatio(), max = Math.min(2, window.devicePixelRatio); let to = r;
     if (this._avg > 0.0215) to = Math.max(0.7, r - 0.25); else if (this._avg < 0.0172 && r < max && !this._capped) to = Math.min(max, r + 0.25);
     // already at the lowest resolution and still under ~28 fps for 10 s: fall back to the simple stage
-    this._slow = r <= 0.75 && this._avg > 0.036 ? (this._slow || 0) + 1 : 0; if (this._slow >= 4 && this.full && this.onTooSlow) { this._slow = 0; this.onTooSlow(); }
+    this._slow = r <= 0.75 && this._avg > 0.036 ? (this._slow || 0) + 1 : 0; if (this._slow >= 2 && this.crew?.on && this.crew.present > 0.5) { this._slow = 0; this.crew.on = false; this.onCrewDropped?.(); }
+    else if (this._slow >= 4 && this.full && this.onTooSlow) { this._slow = 0; this.onTooSlow(); }
     if (to !== r) { if (to > r) this._tried = to; else if (this._tried === r) this._capped = true; this.renderer.setPixelRatio(to); this.composer.setPixelRatio(to); this.resize(); } this._since = 0;
   }
   setBackground(color) {
@@ -108,10 +110,11 @@ export class Stage {
     this.hemi.intensity = L.hemi; this.key.intensity = L.key; this.rimL.intensity = this.rimR.intensity = L.rim;
     this.renderer.toneMappingExposure = L.exp; this.bloom.strength = L.bloom; this.look = kind;
   }
-  render(pose, { beatPhase = 0, color = '#ff66cc', beat = 0, role = 'verse', energy = 0.4, gold = false, build = 0, live = false } = {}) {
+  render(pose, { beatPhase = 0, color = '#ff66cc', beat = 0, role = 'verse', energy = 0.4, gold = false, build = 0, live = false, show = null } = {}) {
     const now = performance.now(), raw = (now - this._last) / 1000, dt = Math.min(0.05, raw); this._last = now;
     this.autoQuality(Math.min(0.2, raw)); this.frameCoach(dt, { gold: this.full && gold, beat });
-    if (this.full) { const J = solve(pose); this.set.update({ beat, color, role, energy, gold, build, live }, ['l', 'r'].map(s => [(J[s + 'An'][0] + J[s + 'Toe'][0]) / 2, Math.max(0, J[s + 'Toe'][1] - 0.035), (J[s + 'An'][2] + J[s + 'Toe'][2]) / 2]), dt); }
+    const crewFeet = this.crew ? this.crew.update(this.full ? show : null, color, dt) : [];
+    if (this.full) { const J = solve(pose); this.set.update({ beat, color, role, energy, gold, build, live }, [...['l', 'r'].map(s => [(J[s + 'An'][0] + J[s + 'Toe'][0]) / 2, Math.max(0, J[s + 'Toe'][1] - 0.035), (J[s + 'An'][2] + J[s + 'Toe'][2]) / 2]), ...crewFeet], dt); }
     this.setBackground(color);
     if (this.coach) this.coach.update(pose, color, dt); else this.dancer.update(pose, color, dt);
     const pulse = Math.pow(1 - beatPhase, 3), col = new THREE.Color(color), comp = col.clone().offsetHSL(0.5, 0, 0);

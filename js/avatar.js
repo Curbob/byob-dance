@@ -297,7 +297,13 @@ export class VrmDancer {
     }
     this.trailMesh.instanceMatrix.needsUpdate = true;
   }
-  set visible(v) { this.group.visible = v; this.trailMesh.visible = v; }
+  set visible(v) { this.group.visible = v; this.trailMesh.visible = v && !this.noTrails; }
+  /** Backup dancers: darker than the coach, so it's always clear who to follow. */
+  dim(k) {
+    this.glowGain = k * 0.8; const done = new Set();
+    this.vrm.scene.traverse(o => { for (const m of o.material ? [].concat(o.material) : []) if (m.isMeshToonMaterial && !done.has(m)) { done.add(m); m.color.multiplyScalar(k); m.emissive.multiplyScalar(k); } });
+  }
+  dispose() { this.ready = false; this.scene.remove(this.group, this.trailMesh); if (this.vrm) VRMUtils.deepDispose(this.vrm.scene); this.trailMesh.geometry.dispose(); this.trailMat.dispose(); }
 
   /**
    * Flat neon coach look on any VRM: pale skin, each garment flat + saturated (average of its texture),
@@ -390,5 +396,5 @@ export class VrmDancer {
       m.fromBufferAttribute(N, i).lerp(v.normalize(), 0.92 * k).normalize(); N.setXYZ(i, m.x, m.y, m.z);
     }
   }
-  setGlow(color) { if (this.glowMat) this.glowMat.color.set(color).multiplyScalar(1.35); }
+  setGlow(color) { if (this.glowMat) this.glowMat.color.set(color).multiplyScalar(1.35 * (this.glowGain ?? 1)); }
 }
