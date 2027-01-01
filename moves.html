@@ -80,7 +80,7 @@ function render() {
     box.appendChild(row);
   }
 }
-['src', 'genre', 'energy', 'dom', 'verd'].forEach(id => $(id).onchange = render); $('q').oninput = render;
+['src', 'energy', 'dom', 'verd'].forEach(id => $(id).onchange = render); $('q').oninput = render;
 render();
 const t0 = performance.now();
 (function loop() {
