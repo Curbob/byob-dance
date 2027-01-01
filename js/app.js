@@ -1,0 +1,319 @@
+// app.js — wiring: load song -> analyse -> choreograph -> play with dancer, cues, timeline, click track.
+import { audioCtx, decodeArrayBuffer, sha256Hex, analyzePCM } from './audio.js';
+import { buildRoutine, beatPosition, sampleRoutine } from './choreo.js';
+import { loadCuration } from './curation.js';
+import { MOVE_BY_ID, signaturePose, loadMocap, MOCAP_INFO, moveArrows, LEVELS } from './moves.js';
+import { GENRES } from './choreo.js';
+import { drawPictogram } from './skeleton.js';
+import { Stage, NeonDancer } from './dancer.js';
+import { VrmDancer, AVATARS } from './avatar.js';
+
+const $ = (id) => document.getElementById(id);
+const stage = new Stage($('stage'));
+// ---------- coach: VRM anime avatar (default) or the procedural toon figure ----------
+const vrmCoach = new VrmDancer(stage.scene, stage.camera); window.__vrmCoach = vrmCoach;
+const neonCoach = new NeonDancer(stage.scene);
+{ const lk = new URLSearchParams(location.search).get('look'); if (lk) { const [hemi, key, rim, exp, bloom] = lk.split(',').map(Number); stage.vrmLook = { hemi, key, rim, exp, bloom }; } }
+async function setCoach(v, buf = null) {
+  const useToon = () => { stage.coach = null; stage.dancer.group.visible = true; vrmCoach.visible = false; neonCoach.visible = false; stage.setLook('toon'); };
+  if (v === 'toon') return useToon();
+  if (v === 'neon') { stage.coach = neonCoach; stage.dancer.group.visible = false; vrmCoach.visible = false; neonCoach.visible = true; stage.setLook('neon'); window.__coach = { ok: true, name: 'Neon' }; return; }
+  try {
+    status?.('Loading coach…');
+    const meta = await vrmCoach.load(buf || AVATARS[v].file);
+    const jd = $('jdLook').checked; if (jd) vrmCoach.applyJDLook();
+    stage.dancer.group.visible = false; neonCoach.visible = false; vrmCoach.visible = true; stage.coach = vrmCoach; stage.setLook(jd ? 'jd' : 'vrm');
+    window.__coach = { ok: true, name: meta?.name || meta?.title, license: meta?.licenseName || meta?.licenseUrl };
+    status?.('');
+  } catch (e) { console.error('coach load failed', e); window.__coach = { ok: false, err: String(e) }; $('coach').value = 'toon'; useToon(); status?.('Avatar failed to load: ' + e.message); }
+}
+{ // coach menu from the avatar list, grouped
+  const sel = $('coach'), grp = (label) => { const g = document.createElement('optgroup'); g.label = label; sel.appendChild(g); return g; };
+  const gs = { n: grp('Coach'), d: grp('Dancers'), f: grp('Anime — women'), m: grp('Anime — men'), o: grp('Other') };
+  gs.n.appendChild(new Option('Neon dancer', 'neon'));
+  for (const [k, a] of Object.entries(AVATARS)) gs[a.group === 'dancer' ? 'd' : a.sex].appendChild(new Option(a.name, k));
+  if (!gs.d.children.length) gs.d.remove();
+  // the extra avatars are optional downloads: hide the ones that aren't in this copy
+  for (const [k, a] of Object.entries(AVATARS)) if (a.group !== 'dancer') fetch(a.file, { method: 'HEAD' }).then(r => r.ok || Promise.reject()).catch(() => { sel.querySelector(`option[value="${k}"]`)?.remove(); for (const g of [gs.f, gs.m]) if (!g.children.length) g.remove(); });
+  // Essentia.js (AGPL) is a dev-only comparison and isn't shipped
+  fetch('vendor/essentia-wasm.web.js', { method: 'HEAD' }).then(r => r.ok || Promise.reject()).catch(() => { $('method').closest('.row').style.display = 'none'; });
+  gs.o.appendChild(new Option('Toon (procedural)', 'toon')); gs.o.appendChild(new Option('Load your own .vrm…', 'file'));
+}
+$('coach').onchange = () => { if ($('coach').value === 'file') $('vrmFile').click(); else setCoach($('coach').value); };
+$('jdLook').onchange = () => { const v = $('coach').value; if (v !== 'neon' && v !== 'toon' && v !== 'file') setCoach(v); };
+{ const q = new URLSearchParams(location.search); if (q.get('jd') === '0') $('jdLook').checked = false;
+  const lk = q.get('jdlook'); if (lk) { const [hemi, key, rim, exp, bloom] = lk.split(',').map(Number); stage.jdLook = { hemi, key, rim, exp, bloom, thr: 1.05, rad: 0.08, tm: 0 }; } }
+$('vrmFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 80e6) { status('That .vrm is over 80 MB'); return; } setCoach('file', await f.arrayBuffer()); };
+const PALETTE = ['#ff66cc', '#33ddff', '#ffcc33', '#88ff66', '#b388ff', '#ff8855', '#66ffd9', '#ff5577'];
+const ROLE_NAME = { intro: 'Intro', verse: 'Verse', chorus: 'Chorus', bridge: 'Bridge', outro: 'Outro' };
+
+const S = { song: null, an: null, routine: null, playing: false, startAt: 0, offset: 0, src: null,
+  click: false, mirror: false, groove: 1, avOffset: 0, lastSeg: -2, nextClickBeat: 0, previewT: null };
+
+// ---------- loading ----------
+const status = (s) => { $('status').textContent = s; };
+async function loadSong(name, ab, sub = '') {
+  stop(); S.offset = 0;
+  status('Decoding audio…');
+  const sha = await sha256Hex(ab);
+  const { buffer, pcm, sr } = await decodeArrayBuffer(ab);
+  const method = $('method').value;
+  const key = `dg:an:v3:${sha}:${method}`;
+  let an = null;
+  try { an = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) {}
+  if (!an) {
+    status('Analysing beats & structure…');
+    an = await analyzePCM(pcm, sr, method, status);
+    delete an.onset;
+    try { localStorage.setItem(key, JSON.stringify(an)); } catch (_) { /* quota: fine, just don't cache */ }
+  }
+  S.seed = parseInt(sha.slice(0, 8), 16);
+  S.song = { name, sub, sha, buffer, duration: buffer.duration };
+  S.an = an; rebuild();
+  drawTimelineBase();
+  $('start').classList.add('hidden'); status('');
+  return S.routine;
+}
+
+$('file').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  await audioCtx.resume();
+  try { await loadSong(f.name.replace(/\.[^.]+$/, ''), await f.arrayBuffer(), 'your file'); }
+  catch (err) { status('Could not load that file: ' + err.message); }
+});
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', async (e) => {
+  const f = e.dataTransfer.files[0]; if (!f) return;
+  await audioCtx.resume();
+  try { await loadSong(f.name.replace(/\.[^.]+$/, ''), await f.arrayBuffer(), 'your file'); }
+  catch (err) { status('Could not load that file: ' + err.message); }
+});
+
+let manifest = [];
+async function loadSample(file) {
+  const m = manifest.find(x => x.file === file); if (!m) return;
+  status('Fetching sample…');
+  const ab = await (await fetch('music/' + encodeURIComponent(m.file))).arrayBuffer();
+  return loadSong(m.title, ab, m.credit);
+}
+fetch('music/manifest.json').then(r => r.json()).then(list => {
+  manifest = list;
+  for (const m of list) { const o = document.createElement('option'); o.value = m.file; o.textContent = `${m.title} — ${m.bpm} BPM`; $('sample').appendChild(o); }
+  boot();
+}).catch(() => boot());
+$('sample').addEventListener('change', async (e) => { if (!e.target.value) return; await audioCtx.resume(); try { await loadSample(e.target.value); } catch (err) { status('Sample failed: ' + err.message); } });
+function rebuild() {
+  if (!S.an) return;
+  S.routine = buildRoutine(S.an, S.seed, { source: $('source').value, style: $('style').value, level: $('level').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
+  S.routine.song = { title: S.song.name, sha256: S.song.sha, duration: +S.song.duration.toFixed(2), bpm: S.an.bpm };
+  const styleTxt = S.routine.genres.length && S.routine.source !== 'hand' ? ' · style: ' + S.routine.genres.map(g => GENRES[g]).join(' / ') : '';
+  $('songTitle').textContent = S.song.name; $('songSub').textContent = `${S.an.bpm.toFixed(1)} BPM · ${S.an.segments.length} sections · ${LEVELS[S.routine.level].label}${styleTxt} · ${S.song.sub}`;
+  cueEls.forEach(c => c.key = ''); updateDebug();
+}
+for (const [code, nm] of Object.entries(GENRES)) { const o = document.createElement('option'); o.value = code; o.textContent = nm; $('style').appendChild(o); }
+$('source').onchange = rebuild; $('style').onchange = rebuild; $('level').onchange = rebuild;
+$('btnNew').onclick = () => { stop(); $('start').classList.remove('hidden'); $('sample').value = ''; $('file').value = ''; };
+
+// ---------- transport ----------
+const latency = () => (audioCtx.outputLatency || audioCtx.baseLatency || 0);
+function songTime() {
+  if (S.previewT != null) return S.previewT;
+  if (!S.playing) return S.offset;
+  return audioCtx.currentTime - S.startAt - latency() - S.avOffset / 1000;
+}
+function play() {
+  if (!S.song) return;
+  audioCtx.resume();
+  if (S.offset >= S.song.duration - 0.05) S.offset = 0;
+  const src = audioCtx.createBufferSource(); src.buffer = S.song.buffer; src.connect(audioCtx.destination);
+  src.onended = () => { if (S.src === src && S.playing) { S.playing = false; S.offset = S.song.duration; $('play').textContent = '▶ Play'; } };
+  const when = audioCtx.currentTime + 0.05;
+  src.start(when, S.offset); S.src = src; S.startAt = when - S.offset; S.playing = true;
+  S.nextClickBeat = Math.max(0, Math.ceil(beatPosition(S.an.beats, S.offset)));
+  $('play').textContent = '❚❚ Pause';
+}
+function stop() {
+  if (S.src) { try { S.src.onended = null; S.src.stop(); } catch (_) {} S.src = null; }
+  if (S.playing) S.offset = Math.max(0, audioCtx.currentTime - S.startAt);
+  S.playing = false; $('play').textContent = '▶ Play';
+}
+function seek(t) { const was = S.playing; stop(); S.offset = Math.max(0, Math.min(S.song.duration, t)); if (was) play(); }
+$('play').onclick = () => (S.playing ? stop() : play());
+
+// metronome on detected beats — scheduled on the audio clock so it is sample-accurate against the music
+function scheduleClicks() {
+  if (!S.click || !S.playing || !S.an) return;
+  const horizon = audioCtx.currentTime + 0.15, beats = S.an.beats;
+  const downbeats = new Set(S.an.bars.map(b => b.beatIdx));
+  while (S.nextClickBeat < beats.length) {
+    const t = S.startAt + beats[S.nextClickBeat];
+    if (t > horizon) break;
+    if (t >= audioCtx.currentTime) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = downbeats.has(S.nextClickBeat) ? 1760 : 1100;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 0.06);
+    }
+    S.nextClickBeat++;
+  }
+}
+const toggle = (btn, key) => { S[key] = !S[key]; $(btn).classList.toggle('on', S[key]); if (key === 'click' && S.an) S.nextClickBeat = Math.max(0, Math.ceil(beatPosition(S.an.beats, songTime()))); };
+$('btnClick').onclick = () => toggle('btnClick', 'click');
+$('btnMirror').onclick = () => toggle('btnMirror', 'mirror');
+$('groove').oninput = (e) => { S.groove = +e.target.value; };
+$('offset').oninput = (e) => { S.avOffset = +e.target.value; $('offsetVal').textContent = `${S.avOffset} ms`; };
+$('btnDebug').onclick = () => $('debug').classList.toggle('show');
+$('btnExport').onclick = () => {
+  if (!S.routine) return;
+  const out = { ...S.routine, beats: S.an.beats, bars: S.an.bars.map(b => b.beatIdx), segments: S.an.segments.map(({ startBar, endBar, label, role, energy }) => ({ startBar, endBar, label, role, energy })), analysis: { method: S.an.method, bpm: S.an.bpm, version: S.an.version } };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }));
+  a.download = `${S.song.name.replace(/[^\w\- ]+/g, '_')}.routine.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  if (e.code === 'Space') { e.preventDefault(); S.playing ? stop() : play(); }
+  else if (e.code === 'ArrowRight' && S.song) seek(songTime() + 5);
+  else if (e.code === 'ArrowLeft' && S.song) seek(songTime() - 5);
+  else if (e.key === 'c') $('btnClick').click();
+  else if (e.key === 'm') $('btnMirror').click();
+  else if (e.key === 'd') $('btnDebug').click();
+  else if (e.key === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+});
+
+// ---------- timeline ----------
+const tl = $('timeline'); let tlBase = null;
+function drawTimelineBase() {
+  const dpr = Math.min(2, devicePixelRatio), w = tl.clientWidth, h = tl.clientHeight;
+  tl.width = w * dpr; tl.height = h * dpr;
+  tlBase = document.createElement('canvas'); tlBase.width = tl.width; tlBase.height = tl.height;
+  const g = tlBase.getContext('2d'); g.scale(dpr, dpr);
+  const D = S.song.duration, X = t => (t / D) * w;
+  g.fillStyle = '#ffffff10'; g.fillRect(0, 0, w, h);
+  const labels = [...new Set(S.an.segments.map(s => s.label))];
+  S.an.segments.forEach(sg => {
+    const x0 = X(sg.start), x1 = X(sg.end), c = PALETTE[labels.indexOf(sg.label) % PALETTE.length];
+    g.fillStyle = c + '55'; g.fillRect(x0, 0, x1 - x0, h);
+    g.fillStyle = c; g.fillRect(x0, h - 4 - 10 * sg.energy, x1 - x0, 4 + 10 * sg.energy);
+    g.fillStyle = '#fff'; g.font = '600 11px system-ui'; g.fillText(`${sg.label} ${ROLE_NAME[sg.role] || ''}`, x0 + 4, 13);
+    g.fillStyle = '#0008'; g.fillRect(x0, 0, 1, h);
+  });
+  g.fillStyle = '#ffffff40'; for (const b of S.an.bars) g.fillRect(X(b.start), h - 3, 1, 3);
+}
+window.addEventListener('resize', () => S.song && drawTimelineBase());
+tl.addEventListener('click', (e) => { if (!S.song) return; const r = tl.getBoundingClientRect(); seek(((e.clientX - r.left) / r.width) * S.song.duration); });
+function drawTimeline(t) {
+  if (!tlBase) return; const g = tl.getContext('2d'); g.clearRect(0, 0, tl.width, tl.height); g.drawImage(tlBase, 0, 0);
+  const x = (t / S.song.duration) * tl.width; g.fillStyle = '#fff'; g.fillRect(x - 1, 0, 3, tl.height);
+}
+
+// ---------- cues: dance-game-style scrolling strip ----------
+// Every timeline entry gets its own card (repeats included) scrolling right→left onto a fixed target,
+// arriving exactly on the move's first beat; cards appear LEAD beats ahead. Star Moves get a gold card.
+const LEAD = 4.5, PX_PER_BEAT = 54, TARGET_X = 18; // 2-beat cards are 108 px apart > 96 px card width
+const cueBox = $('cues'), cuePool = [];
+const cueNow = document.createElement('div'); cueNow.id = 'cueNow'; cueBox.appendChild(cueNow);
+const cueTarget = document.createElement('div'); cueTarget.id = 'cueTarget'; cueBox.appendChild(cueTarget);
+function cueCard(i) {
+  if (cuePool[i]) return cuePool[i];
+  const d = document.createElement('div'); d.className = 'cue';
+  const c = document.createElement('canvas'); c.width = 96; c.height = 112;
+  const nm = document.createElement('div'); nm.className = 'nm';
+  d.append(c, nm); cueBox.appendChild(d); return (cuePool[i] = { d, c, nm, key: '' });
+}
+const cueEls = cuePool; // rebuild() clears keys through this
+function drawCues(b, s) {
+  const tl = S.routine.timeline, start = Math.max(0, s.idx);
+  let n = 0;
+  for (let k = start; k < tl.length && n < 9; k++) {
+    const e = tl[k], dx = e.beat - b; if (dx > LEAD) break;
+    const isCur = k === s.idx;
+    if ((!isCur && dx < -0.6) || e.moveId === 'ready') continue;
+    const el = cueCard(n++), mirror = e.mirror !== S.mirror, m = MOVE_BY_ID[e.moveId];
+    const key = k + ':' + mirror;
+    if (el.key !== key) {
+      el.key = key;
+      const card = moveArrows(m, mirror, e.beats);
+      drawPictogram(el.c.getContext('2d'), card.pose, 96, 112, e.gold ? '#ffd54a' : '#ffffff', 28, { arrows: card.arrows, arrowColor: e.gold ? '#ff8a00' : '#ff4fa3' });
+      el.nm.textContent = e.gold ? '★ STAR' : (e.beats <= 2 ? m.name + ' ·2' : m.name);
+      el.d.classList.toggle('gold', !!e.gold);
+    }
+    // the current move stays pinned in the target box (bright for its first beat, then dimmed)
+    const x = TARGET_X + (isCur ? 0 : Math.max(-0.6, dx) * PX_PER_BEAT);
+    el.d.style.transform = `translateX(${x.toFixed(1)}px)`;
+    el.d.style.opacity = isCur ? (-dx < 1 ? 1 : 0.6) : dx < 0 ? Math.max(0, 1 + dx / 0.6) : Math.min(1, (LEAD - dx) / 0.8);
+    el.d.style.display = '';
+  }
+  for (let i = n; i < cuePool.length; i++) cuePool[i].d.style.display = 'none';
+  const ph = ((b % 1) + 1) % 1; cueTarget.style.boxShadow = `0 0 ${6 + 18 * Math.pow(1 - ph, 3)}px var(--accent)`;
+  const cur = s.entry, m = cur && MOVE_BY_ID[cur.moveId];
+  cueNow.textContent = m ? (cur.gold ? '★ STAR MOVE — ' : '') + m.cue : '';
+  cueNow.classList.toggle('gold', !!(cur && cur.gold));
+}
+function fmt(t) { t = Math.max(0, t); return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }
+
+let bannerTimer = 0;
+function showBanner(text, color) { const b = $('banner'); b.textContent = text; b.style.color = color; b.classList.add('show'); clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), 1600); }
+
+// ---------- main loop ----------
+let fpsN = 0, fpsT = performance.now(), fps = 0;
+function frame() {
+  requestAnimationFrame(frame);
+  fpsN++; if (performance.now() - fpsT > 1000) { fps = fpsN; fpsN = 0; fpsT = performance.now(); }
+  if (!S.song) { stage.render(idlePose(performance.now() / 500), { beatPhase: (performance.now() / 500) % 1, beat: performance.now() / 500 }); return; }
+  scheduleClicks();
+  const t = songTime(), an = S.an;
+  const b = beatPosition(an.beats, t);
+  const s = sampleRoutine(S.routine, an, b, { mirror: S.mirror, groove: S.groove, tSec: t });
+  const labels = [...new Set(an.segments.map(x => x.label))];
+  const seg = s.segIdx >= 0 ? an.segments[s.segIdx] : null;
+  const color = seg ? PALETTE[labels.indexOf(seg.label) % PALETTE.length] : '#ff66cc';
+  const goldNow = s.entry && s.entry.gold;
+  stage.render(s.pose, { beatPhase: ((b % 1) + 1) % 1, color: goldNow ? '#ffc93c' : color, beat: b });
+  document.documentElement.style.setProperty('--accent', color);
+  if (goldNow && S.lastGold !== s.idx) { S.lastGold = s.idx; if (S.playing || S.previewT != null) showBanner('★ Star Move ★', '#ffd54a'); }
+  if (s.segIdx !== S.lastSeg) {
+    S.lastSeg = s.segIdx;
+    $('section').textContent = seg ? `${ROLE_NAME[seg.role] || seg.role} · ${seg.label}` : 'intro';
+    if (seg && (S.playing || S.previewT != null)) showBanner(ROLE_NAME[seg.role] || seg.label, color);
+  }
+  drawCues(b, s);
+  $('time').textContent = `${fmt(t)} / ${fmt(S.song.duration)}`;
+  drawTimeline(Math.max(0, t));
+}
+import { sampleMove } from './moves.js';
+const idlePose = (b) => sampleMove(MOVE_BY_ID.idle, b);
+requestAnimationFrame(frame);
+
+function updateDebug() {
+  const an = S.an, r = S.routine;
+  const segs = an.segments.map(s => `  ${s.label} ${s.role.padEnd(6)} bars ${String(s.startBar).padStart(3)}-${String(s.endBar).padEnd(3)} ${fmt(s.start)}  energy ${s.energy.toFixed(2)}`).join('\n');
+  const phr = Object.entries(r.phrases).map(([L, p]) => `  ${L}: ` + p.map(x => (MOVE_BY_ID[x.moveId]?.name || x.moveId) + (x.mirror ? "'" : '')).join(' | ')).join('\n');
+  $('debug').textContent = `method   ${an.method}\nbpm      ${an.bpm}\nbeats    ${an.beats.length} (first ${an.beats[0]?.toFixed(3)} s)\nbars     ${an.bars.length}, downbeat phase ${an.downbeatPhase}\ntimings  ${JSON.stringify(an.timings)}\nlatency  ${(latency() * 1000).toFixed(0)} ms (audio output)\nseed     ${r.seed}\n\nsections\n${segs}\n\nphrases (8-bar templates; ' = mirrored, ★ = gold)\n${phr}\n\ngold move  ${MOVE_BY_ID[r.gold]?.name} × ${r.timeline.filter(e => e.gold).length}`;
+}
+
+// debug hook + URL params for headless checks: ?sample=<file>&t=<sec>
+window.__debug = () => S.an ? { bpm: S.an.bpm, segments: S.an.segments.length, timeline: S.routine.timeline.length, t: +songTime().toFixed(3), playing: S.playing, fps, ctxState: audioCtx.state } : null;
+window.__setT = (t) => { S.previewT = t; };
+window.__S = S; // debug/test hook
+async function boot() {
+  const q = new URLSearchParams(location.search);
+  await loadCuration();
+  try { await loadMocap(); $('credit').textContent = `${MOCAP_INFO.count} mocap moves · ${MOCAP_INFO.attribution}`; }
+  catch (e) { console.warn('mocap moves unavailable', e); $('source').value = 'hand'; }
+  if (q.get('source')) $('source').value = q.get('source');
+  if (q.get('style')) $('style').value = q.get('style');
+  if (q.get('level')) $('level').value = q.get('level');
+  if (q.get('coach')) $('coach').value = q.get('coach'); else if (AVATARS.mh_lena) $('coach').value = 'mh_lena';
+  await setCoach($('coach').value);
+  $('credit').textContent += ' · Coach avatars: MakeHuman/MPFB2-based dancers (CC0) and VRoid Project β sample models (pixiv Inc., CC0)';
+  if (q.get('method')) $('method').value = q.get('method');
+  if (q.get('sample')) {
+    await loadSample(q.get('sample'));
+    if (q.get('t')) S.previewT = +q.get('t');
+    if (q.get('debug')) $('debug').classList.add('show');
+  }
+  window.__ready = true;
+}

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BYOB Dance — bring your own beat</title>
+<style>
+  :root { --bg1: #1a0b2e; --bg2: #3b0f4d; --accent: #ff66cc; --ink: #fff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 30%, var(--bg2), var(--bg1) 70%); color: var(--ink); font: 14px/1.35 system-ui, -apple-system, Segoe UI, sans-serif; }
+  #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #bgfx { position: fixed; inset: 0; pointer-events: none; transition: background 0.6s; }
+
+  /* HUD */
+  #top { position: fixed; top: 14px; left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+  #songTitle { font-weight: 700; font-size: 16px; text-shadow: 0 2px 8px #000a; } #songSub { opacity: 0.7; font-size: 12px; }
+  #section { font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 13px; padding: 4px 10px; border-radius: 999px; background: #0006; }
+  #banner { position: fixed; top: 54px; left: 0; right: 0; text-align: center; font-size: 46px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0; transition: opacity 0.4s, transform 0.4s; pointer-events: none; text-shadow: 0 4px 20px #000c; transform: scale(0.9); }
+  #banner.show { opacity: 1; transform: scale(1); }
+
+  #cues { position: fixed; right: 18px; bottom: 182px; width: 370px; height: 150px; pointer-events: none; overflow: hidden; }
+  #cueTarget { position: absolute; left: 12px; top: 6px; width: 104px; height: 128px; border: 3px solid #fff; border-radius: 14px; }
+  #cueNow { position: absolute; left: 0; right: 0; bottom: 0; font-size: 12px; font-weight: 700; text-align: left; padding-left: 12px; opacity: 0.9; }
+  #cueNow.gold { color: #ffd54a; }
+  .cue { position: absolute; left: 0; top: 10px; width: 96px; text-align: center; will-change: transform; }
+  .cue canvas { width: 96px; height: 112px; display: block; background: #0007; border-radius: 12px; }
+  .cue .nm { font-weight: 800; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -14px; text-shadow: 0 1px 3px #000; }
+  .cue.gold canvas { background: #3a2a00cc; box-shadow: 0 0 16px #ffc93c; } .cue.gold .nm { color: #ffd54a; }
+  #countdown { font-size: 28px; font-weight: 900; color: var(--accent); }
+
+  #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 18px 14px; background: linear-gradient(transparent, #000a 40%); }
+  #timeline { width: 100%; height: 34px; display: block; cursor: pointer; border-radius: 6px; }
+  #controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  button, select, label.btn { background: #ffffff1a; color: #fff; border: 1px solid #fff3; border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover, label.btn:hover { background: #ffffff2e; } button.on { background: var(--accent); color: #000; border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #1a0b2e; font-weight: 800; border: 0; padding: 7px 18px; }
+  select option { color: #000; }
+  .grow { flex: 1; } .small { font-size: 12px; opacity: 0.8; } input[type=range] { width: 110px; vertical-align: middle; }
+  #time { font-variant-numeric: tabular-nums; min-width: 92px; display: inline-block; }
+
+  #debug { position: fixed; left: 18px; top: 64px; width: 330px; max-height: 60vh; overflow: auto; background: #000b; border: 1px solid #fff2; border-radius: 10px; padding: 10px; font: 11px/1.4 ui-monospace, monospace; display: none; white-space: pre-wrap; }
+  #debug.show { display: block; }
+
+  /* start overlay */
+  #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #0009; backdrop-filter: blur(6px); z-index: 10; }
+  #start.hidden { display: none; }
+  .card { width: min(560px, 92vw); background: #1d1030ee; border: 1px solid #fff2; border-radius: 18px; padding: 26px 28px; box-shadow: 0 20px 60px #000a; }
+  .card h1 { margin: 0 0 4px; font-size: 26px; } .card p { margin: 6px 0 14px; opacity: 0.8; }
+  #drop { border: 2px dashed #fff4; border-radius: 14px; padding: 22px; text-align: center; margin: 14px 0; transition: background 0.2s; }
+  #drop.over { background: #ff66cc22; border-color: var(--accent); }
+  #status { min-height: 20px; margin-top: 10px; color: #ffc6ec; font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  .privacy { font-size: 11px; opacity: 0.6; margin-top: 14px; }
+  kbd { background: #fff2; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+</style>
+</head>
+<body>
+<div id="bgfx"></div>
+<canvas id="stage"></canvas>
+
+<div id="top">
+  <div><div id="songTitle">—</div><div id="songSub"></div></div>
+  <div id="section">ready</div>
+</div>
+<div id="banner"></div>
+<div id="cues"></div>
+<pre id="debug"></pre>
+
+<div id="bottom">
+  <canvas id="timeline"></canvas>
+  <div id="controls">
+    <button id="play" class="primary">▶ Play</button>
+    <span id="time">0:00 / 0:00</span>
+    <span class="grow"></span>
+    <button id="btnClick" title="Metronome click on detected beats (C)">Click track</button>
+    <button id="btnMirror" title="Swap left/right (M)">Mirror</button>
+    <label class="small">Groove <input id="groove" type="range" min="0" max="1.5" step="0.05" value="1"></label>
+    <label class="small" title="Shift visuals vs audio. Positive = dancer later. Bluetooth headphones need +150–250 ms.">A/V offset <input id="offset" type="range" min="-300" max="300" step="5" value="0"> <span id="offsetVal">0 ms</span></label>
+    <label class="small">Level <select id="level"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
+    <label class="small">Moves <select id="source"><option value="mix">Mocap + hand-made</option><option value="mocap">Mocap only</option><option value="hand">Hand-made only</option></select></label>
+    <label class="small" hidden>Style <select id="style"><option value="auto">Auto (all styles, arm-led)</option></select></label>
+    <label class="small">Coach <select id="coach"></select></label>
+    <label class="small" title="Flat neon look for 3D avatars: pale skin, flat bright clothes, glowing outline"><input id="jdLook" type="checkbox" checked> Neon look</label>
+    <input id="vrmFile" type="file" accept=".vrm" hidden>
+    <button id="btnNew">New song</button>
+    <button id="btnExport" title="Download the routine (moves + beat grid, no audio)">Export routine</button>
+    <button id="btnDebug" title="Analysis details (D)">Debug</button>
+  </div>
+  <div id="credit" class="small" style="opacity:.45;font-size:10px;margin-top:4px"></div>
+</div>
+
+<div id="start">
+  <div class="card">
+    <h1>BYOB Dance</h1>
+    <p><b>Bring your own beat.</b> Pick a song file from your computer. We analyse the beat and song structure in your browser and choreograph a routine for it.</p>
+    <div id="drop">
+      <label class="btn">Choose audio file…<input id="file" type="file" accept="audio/*,.mp3,.m4a,.flac,.ogg,.wav,.opus" hidden></label>
+      <div class="small" style="margin-top:8px">or drag &amp; drop an MP3 / FLAC / M4A / OGG / WAV here</div>
+    </div>
+    <div class="row">
+      <span class="small">No music handy? Try a CC-licensed track:</span>
+      <select id="sample"><option value="">— pick a sample —</option></select>
+    </div>
+    <div class="row">
+      <span class="small">Beat engine:</span>
+      <select id="method">
+        <option value="custom">Custom JS (fast, default)</option>
+        <option value="essentia-degara">Essentia.js — Degara</option>
+        <option value="essentia">Essentia.js — Multifeature (slow)</option>
+      </select>
+    </div>
+    <div id="status"></div>
+    <div class="privacy">🔒 Your audio file never leaves this browser — no upload. Keys: <kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> seek · <kbd>C</kbd> click · <kbd>M</kbd> mirror · <kbd>F</kbd> fullscreen · <kbd>D</kbd> debug</div>
+  </div>
+</div>
+
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

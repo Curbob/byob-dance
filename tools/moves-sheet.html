@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Extra moves — contact sheet</title>
+<style>
+  body { margin: 0; background: #14101f; color: #eee; font: 12px system-ui, sans-serif; padding: 10px; }
+  .row { display: inline-flex; gap: 4px; align-items: flex-end; background: #1e1830; border-radius: 8px; padding: 4px 6px; margin: 3px; }
+  .meta { width: 92px; } .meta b { display: block; font-size: 12px; } .meta span { color: #aaa; font-size: 10px; }
+  canvas { background: #2a2140; border-radius: 4px; } .card { background: #3a2a60; }
+</style>
+<div id="list"></div>
+<script type="module">
+// usage: tools/moves-sheet.html?ids=a,b,c  (default: every move in js/moves-extra.js)
+// per move: cue card (end pose + direction arrows, as the cue strip shows it) then each key pose, front view.
+import { MOVE_BY_ID, moveArrows } from '../js/moves.js';
+import { EXTRA_MOVES } from '../js/moves-extra.js';
+import { drawPictogram } from '../js/skeleton.js';
+const q = new URLSearchParams(location.search), ids = q.get('ids') ? q.get('ids').split(',') : EXTRA_MOVES.map(m => m.id);
+const W = +(q.get('w') || 96), H = Math.round(W * 1.25), yaw = +(q.get('yaw') ?? 20);
+for (const id of ids) {
+  const m = MOVE_BY_ID[id]; if (!m) continue;
+  const row = document.createElement('div'); row.className = 'row';
+  row.innerHTML = `<div class="meta"><b>${m.name}</b><span>${m.id} · d${(+m.difficulty).toFixed(1)}</span></div>`;
+  const card = document.createElement('canvas'); card.width = W; card.height = H; card.className = 'card';
+  const a = moveArrows(m); drawPictogram(card.getContext('2d'), a.pose, W, H, '#fff', yaw, { arrows: a.arrows }); row.appendChild(card);
+  const seen = new Set();
+  for (const [t, p] of m.full) {
+    const k = JSON.stringify(Object.values(p).map(v => Math.round(v))); if (seen.has(k)) continue; seen.add(k);
+    if (seen.size > 4) break;
+    const c = document.createElement('canvas'); c.width = W; c.height = H; drawPictogram(c.getContext('2d'), p, W, H, '#ffd0f0', yaw); row.appendChild(c);
+  }
+  document.getElementById('list').appendChild(row);
+}
+window.__ready = true;
+</script>

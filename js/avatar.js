@@ -1,0 +1,244 @@
+// avatar.js — VRM anime coach. Retargets skeleton.solve()'s bone rotations onto a VRM humanoid
+// (normalized bones), ground-snaps the feet, and lets the model's own spring bones animate hair/skirt.
+// Same update(pose, color, dt) interface as the procedural toon Dancer in dancer.js.
+import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '../vendor/three-vrm.module.min.js';
+import { solve, REST } from './skeleton.js';
+
+export const AVATARS = {
+  shino: { file: 'assets/avatars/Sendagaya_Shino.vrm', name: 'Shino', sex: 'f' },
+  vivi: { file: 'assets/avatars/Vivi.vrm', name: 'Vivi', sex: 'f' },
+  victoria: { file: 'assets/avatars/Victoria_Rubin.vrm', name: 'Victoria', sex: 'f' },
+  shibu: { file: 'assets/avatars/Sendagaya_Shibu.vrm', name: 'Shibu', sex: 'f' },
+  fumiriya: { file: 'assets/avatars/Sakurada_Fumiriya.vrm', name: 'Fumiriya', sex: 'm' },
+  darkshibu: { file: 'assets/avatars/Darkness_Shibu.vrm', name: 'Dark Shibu', sex: 'f' },
+  hairmale: { file: 'assets/avatars/HairSample_Male.vrm', name: 'Kai', sex: 'm' },
+  // MakeHuman/MPFB2-based athletic dancers (CC0; built by tools/makehuman/build_dancer.py)
+  mh_jay: { file: 'assets/avatars/mh_jay.vrm', name: 'Jay', sex: 'm', group: 'dancer' },
+  mh_kenji: { file: 'assets/avatars/mh_kenji.vrm', name: 'Kenji', sex: 'm', group: 'dancer' },
+  mh_lena: { file: 'assets/avatars/mh_lena.vrm', name: 'Lena', sex: 'f', group: 'dancer' },
+  mh_priya: { file: 'assets/avatars/mh_priya.vrm', name: 'Priya', sex: 'f', group: 'dancer' },
+};
+
+const TQ = (a) => new THREE.Quaternion(a[0], a[1], a[2], a[3]);
+const SIDES = [['l', 'left'], ['r', 'right']];
+
+export class VrmDancer {
+  constructor(scene, camera) {
+    this.scene = scene; this.camera = camera;
+    this.group = new THREE.Group(); scene.add(this.group);
+    this.vrm = null; this.ready = false;
+    // hand light trails (same look as the toon coach)
+    this.trailLen = 22; this.trails = [[], []];
+    this.trailMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.trailMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), this.trailMat, this.trailLen * 2);
+    this.trailMesh.frustumCulled = false; scene.add(this.trailMesh);
+    this._o = new THREE.Object3D(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3();
+    this._sq = new THREE.Quaternion(); this._zAxis = new THREE.Vector3(0, 0, 1);
+    this.shrug = +(new URLSearchParams(globalThis.location?.search || '').get('shrug') ?? 28);
+    this.blinkT = 2; this.t = 0;
+  }
+
+  /** src: URL string or ArrayBuffer (user-supplied .vrm). Resolves with the VRM meta. */
+  async load(src) {
+    const loader = new GLTFLoader(); loader.register((parser) => new VRMLoaderPlugin(parser));
+    const gltf = typeof src === 'string' ? await loader.loadAsync(src) : await new Promise((res, rej) => loader.parse(src, '', res, rej));
+    const vrm = gltf.userData.vrm; if (!vrm || !vrm.humanoid) throw new Error('not a VRM humanoid model');
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    (VRMUtils.combineSkeletons || VRMUtils.removeUnnecessaryJoints)?.(gltf.scene);
+    VRMUtils.rotateVRM0(vrm); // VRM0 faces -Z; make every model face +Z like our rig
+    vrm.scene.traverse((o) => { o.frustumCulled = false; });
+    // material normalisation for our bright stage: some VRoid models (Victoria) have glowing hair emission and
+    // shade colours ≈ lit colour on white cloth, so under key light + bloom they clip to flat white.
+    // Cap emission and guarantee a cel-shade step (shade ≤ ~72 % of lit) on every MToon material.
+    const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    if (!new URLSearchParams(location.search).has('rawmat')) vrm.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const mt of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (!mt || !mt.isMToonMaterial) continue;
+        if (mt.emissive && lum(mt.emissive) * (mt.emissiveIntensity ?? 1) > 0.08) { mt.emissive.multiplyScalar(0.08 / Math.max(1e-3, lum(mt.emissive))); }
+        const lit = mt.color, sh = mt.shadeColorFactor;
+        if (lit && sh && lum(sh) > 0.72 * lum(lit) && !/EYE|FaceMouth/i.test(mt.name)) sh.copy(lit).multiplyScalar(0.72).lerp(new THREE.Color(0.55, 0.5, 0.8).multiply(lit), 0.25);
+        if (lit && lum(lit) > 0.9 && /CLOTH|HAIR/i.test(mt.name)) lit.multiplyScalar(0.9 / lum(lit)); // pure-white cloth -> 90 %
+      }
+    });
+    if (this.vrm) { this.group.remove(this.vrm.scene); VRMUtils.deepDispose(this.vrm.scene); }
+    this.vrm = vrm; this.group.add(vrm.scene);
+    const H = vrm.humanoid;
+    if (!H.normalizedHumanBonesRoot.parent) vrm.scene.add(H.normalizedHumanBonesRoot);
+    this.bone = (n) => H.getNormalizedBoneNode(n);
+    // --- calibrate in rest (T-pose, identity normalized rotations) ---
+    H.resetNormalizedPose(); this.group.scale.setScalar(1); this.group.updateMatrixWorld(true);
+    const wp = (n) => { const b = this.bone(n); return b ? b.getWorldPosition(new THREE.Vector3()) : null; };
+    // scale so leg length matches our rig (root motion, jumps and foot lock are in our metres)
+    const legLen = wp('leftUpperLeg').distanceTo(wp('leftLowerLeg')) + wp('leftLowerLeg').distanceTo(wp('leftFoot'));
+    this.scale = (0.45 + 0.44) / legLen * 0.97;
+    this.group.scale.setScalar(this.scale); this.group.updateMatrixWorld(true);
+    this.sceneQ = vrm.scene.getWorldQuaternion(new THREE.Quaternion());
+    // per-bone rest alignment R: rotates the model's rest bone direction onto our rig's rest direction
+    const ours = { UA: [0, -1, 0], LA: [0, -1, 0], UL: [0, -1, 0], LL: [0, -1, 0], Ft: new THREE.Vector3(0, -0.03, 0.13).normalize().toArray() };
+    const vrmPair = { UA: ['UpperArm', 'LowerArm'], LA: ['LowerArm', 'Hand'], UL: ['UpperLeg', 'LowerLeg'], LL: ['LowerLeg', 'Foot'], Ft: ['Foot', 'Toes'] };
+    this.R = {};
+    for (const [s, side] of SIDES) for (const k in vrmPair) {
+      const a = wp(side + vrmPair[k][0]), b = wp(side + vrmPair[k][1]);
+      const d = new THREE.Vector3(...ours[k]); if (s === 'r') d.x = -d.x;
+      this.R[s + k] = a && b ? new THREE.Quaternion().setFromUnitVectors(b.clone().sub(a).normalize(), d.normalize()) : new THREE.Quaternion();
+    }
+    this.restHipsY = wp('hips').y;
+    this.restFootMin = this.footMin();
+    // map: VRM bone -> [our rotation key, rest-alignment key]; order = parents before children
+    this.map = [['hips', 'root'], ['spine', 's1'], ['chest', 's2'], ['upperChest', 's2'], ['neck', 'neck'], ['head', 'head']];
+    for (const [s, side] of SIDES) this.map.push(
+      [side + 'Shoulder', s + 'Sh'], [side + 'UpperArm', s + 'UA', s + 'UA'], [side + 'LowerArm', s + 'LA', s + 'LA'], [side + 'Hand', s + 'LA', s + 'LA'],
+      [side + 'UpperLeg', s + 'UL', s + 'UL'], [side + 'LowerLeg', s + 'LL', s + 'LL'], [side + 'Foot', s + 'Ft', s + 'Ft']);
+    this.map = this.map.filter(([n]) => this.bone(n));
+    vrm.lookAt && (vrm.lookAt.target = this.camera);
+    // spring-bone tuning for a dance game: VRoid skirts ship bouncy (drag 0.05, no gravity) and fly up on
+    // every kick/turn. Make cloth heavy + damped; calm the bust jiggle too. Hair keeps its own settings.
+    for (const j of (new URLSearchParams(location.search).has('rawcloth') ? [] : vrm.springBoneManager?.joints) || []) {
+      const n = j.bone.name, s = j.settings;
+      if (/Skirt/i.test(n)) { s.stiffness = Math.max(s.stiffness, 2.2); s.dragForce = 0.7; s.gravityPower = 0.8; s.gravityDir.set(0, -1, 0); }
+      else if (/Bust/i.test(n)) { s.stiffness = Math.max(s.stiffness, 2.5); s.dragForce = 0.7; }
+      else if (/Sleeve/i.test(n)) { s.dragForce = Math.max(s.dragForce, 0.4); }
+    }
+    vrm.springBoneManager?.reset?.();
+    this.ready = true; this.lastRoot = null; this.jd = false; this.glowMat = null;
+    return vrm.meta;
+  }
+
+  footMin() {
+    let m = Infinity;
+    for (const n of ['leftFoot', 'rightFoot', 'leftToes', 'rightToes']) { const b = this.bone(n); if (b) m = Math.min(m, b.getWorldPosition(this._v).y); }
+    return m;
+  }
+
+  update(pose, color, dt) {
+    if (!this.ready) return;
+    this.t += dt;
+    // VRM bodies are wider at the hips/chest than our stick rig: open the arms a little so hands don't sink in
+    const p = { ...pose, lAbd: pose.lAbd + 6, rAbd: pose.rAbd + 6 };
+    const Q = {}; const J = solve(p, Q); this.lastJ = J;
+    Q.neck = TQ(Q.s2).slerp(TQ(Q.head), 0.4).toArray();
+    // shoulder girdle: real shoulders shrug up as the arm rises (clavicle/scapula elevation, ~25° at full
+    // overhead). Without it the deltoid pinches and the arm looks like it grows out of the neck. The upper arm's
+    // WORLD direction is still exact (its local rotation is solved against this new parent).
+    for (const s of ['l', 'r']) {
+      const d = [J[s + 'El'][0] - J[s + 'Sh'][0], J[s + 'El'][1] - J[s + 'Sh'][1], J[s + 'El'][2] - J[s + 'Sh'][2]];
+      const up = d[1] / (Math.hypot(...d) || 1), t = Math.min(1, Math.max(0, (up + 0.15) / 1.15));
+      const elev = this.shrug * Math.pow(t, 1.4) * Math.PI / 180;
+      Q[s + 'Sh'] = TQ(Q.s2).multiply(this._sq.setFromAxisAngle(this._zAxis, s === 'l' ? elev : -elev)).toArray();
+    }
+    // 1) rotations: world W = ours * R * sceneQ, local = parentWorld^-1 * W
+    const W = new THREE.Quaternion();
+    for (const [n, k, r] of this.map) {
+      const b = this.bone(n);
+      W.copy(TQ(Q[k])); if (r) W.multiply(this.R[r]); W.multiply(this.sceneQ);
+      b.parent.getWorldQuaternion(this._q);
+      b.quaternion.copy(this._q.invert().multiply(W));
+      b.updateMatrixWorld(true);
+    }
+    // 2) root: follow our pelvis x/z, then ground-snap so the lowest foot stays on the floor (+ jump)
+    const hips = this.bone('hips');
+    const target = new THREE.Vector3(J.pelvis[0], this.restHipsY, J.pelvis[2]);
+    hips.position.copy(hips.parent.worldToLocal(target.clone())); hips.updateMatrixWorld(true);
+    target.y += this.restFootMin + Math.max(0, pose.jump || 0) - this.footMin();
+    hips.position.copy(hips.parent.worldToLocal(target.clone()));
+    // big jumps (seek / rebuild) would make spring bones explode
+    if (this.lastRoot && this.lastRoot.distanceTo(target) > 0.6) this.vrm.springBoneManager?.reset?.();
+    this.lastRoot = target.clone();
+    // 3) face: gentle smile, blinks
+    const em = this.vrm.expressionManager;
+    if (em) {
+      this.blinkT -= dt; let blink = 0;
+      if (this.blinkT < 0) { blink = Math.max(0, 1 - Math.abs(this.blinkT + 0.08) / 0.08); if (this.blinkT < -0.16) this.blinkT = 2 + Math.random() * 3; }
+      em.setValue('happy', 0.35); em.setValue('blink', blink);
+    }
+    // sub-step physics so low frame rates don't fling the cloth
+    const n = Math.min(4, Math.ceil(dt / (1 / 60))); for (let i = 0; i < n; i++) this.vrm.update(dt / n);
+    // hand trails
+    const acc = new THREE.Color(color).offsetHSL(0.45, 0, 0.05); this.trailMat.color.copy(acc);
+    if (this.glowMat) this.setGlow(color);
+    ['leftHand', 'rightHand'].forEach((n, k) => { const tr = this.trails[k]; tr.unshift(this.bone(n).getWorldPosition(new THREE.Vector3())); if (tr.length > this.trailLen) tr.pop(); });
+    let idx = 0;
+    for (const tr of this.trails) for (let i = 0; i < this.trailLen; i++) {
+      const q = tr[Math.min(i, tr.length - 1)], s = 0.03 * Math.pow(1 - i / this.trailLen, 1.5);
+      this._o.position.copy(q); this._o.scale.setScalar(Math.max(1e-4, s)); this._o.updateMatrix(); this.trailMesh.setMatrixAt(idx++, this._o.matrix);
+    }
+    this.trailMesh.instanceMatrix.needsUpdate = true;
+  }
+  set visible(v) { this.group.visible = v; this.trailMesh.visible = v; }
+
+  /**
+   * Flat neon coach look on any VRM: pale skin, each garment flat + saturated (average of its texture),
+   * hair dark-tinted, face/eyes untouched, plus a glowing back-face outline that follows the skinning.
+   * Material classes by name: VRoid (…_SKIN / …_CLOTH / …_HAIR) or our Blender exports (Skin / Cloth_* / Hair).
+   */
+  applyJDLook(glowColor = 0xff4fd8) {
+    const vrm = this.vrm; if (!vrm || this.jd) return;
+    const ramp = new THREE.DataTexture(new Uint8Array([200, 200, 200, 255, 255, 255, 255, 255]), 2, 1, THREE.RGBAFormat);
+    ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
+    const avg = (tex, fallback) => {
+      try {
+        const img = tex?.image; if (!img) return fallback.clone();
+        const c = document.createElement('canvas'); c.width = c.height = 16; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 16, 16);
+        const d = g.getImageData(0, 0, 16, 16).data; let r = 0, gg = 0, b = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; }
+        return n ? new THREE.Color().setRGB(r / n / 255, gg / n / 255, b / n / 255, THREE.SRGBColorSpace).multiply(fallback) : fallback.clone();
+      } catch { return fallback.clone(); }
+    };
+    const cls = (name) => /(^|_)skin|SKIN/i.test(name) ? 'skin' : /CLOTH|^Cloth/i.test(name) ? 'cloth' : /HAIR|^Hair/i.test(name) ? 'hair' : 'other';
+    const nameStr = String(vrm.meta?.name || vrm.meta?.title || 'coach'); let hs = 0; for (const ch of nameStr) hs = (hs * 31 + ch.charCodeAt(0)) >>> 0;
+    const hue0 = [0.83, 0.5, 0.08, 0.33, 0.75, 0.58][hs % 6]; // magenta, cyan, orange, lime, purple, azure
+    this.glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(glowColor).multiplyScalar(1.35), side: THREE.BackSide, toneMapped: false });
+    this.glowMat.onBeforeCompile = (sh) => {
+      sh.uniforms.thick = { value: 0.017 };
+      sh.vertexShader = 'uniform float thick;\n' + sh.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_SKINNING\ntransformed += normalize(normal) * thick; // bind-pose normal: skinning then rotates the offset with the limb\n#endif')
+        // depth bias: push the hull slightly behind the surface so it only shows at the silhouette, not through
+        // concave spots (eye sockets, lips, armpits) where back faces would otherwise poke in front
+        .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z += 0.0003 * gl_Position.w;');
+    };
+    const meshes = []; vrm.scene.traverse(o => { if (o.isSkinnedMesh) meshes.push(o); });
+    const HIDDEN = new THREE.MeshBasicMaterial({ visible: false }); let skinLike = null;
+    for (const mesh of meshes) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      let anyBody = false;
+      const out = mats.map((mt) => {
+        const k = cls(mt.name || '');
+        if (/\(Outline\)/.test(mt.name || '') || mt.isOutline) return new THREE.MeshBasicMaterial({ visible: false }); // our glow hull replaces MToon outlines
+        // coaches read as a blank pale mask: brows, lashes, mouth, teeth go (they also made glow rings on the face).
+        // Eyes are painted skin instead of hidden: MakeHuman heads have open eye sockets the eyeballs fill.
+        if (/EYE|Eye/.test(mt.name || '') && k === 'other') { skinLike ||= new THREE.MeshToonMaterial({ color: new THREE.Color(0xf6f0ff).multiplyScalar(0.42), emissive: new THREE.Color(0xf6f0ff).multiplyScalar(0.66), gradientMap: ramp, name: 'EyesAsSkin' }); return skinLike; }
+        if (k === 'other' && /FACE|Face|Brow|Lash|Mouth|Teeth|Tongue/i.test(mt.name || '')) return HIDDEN;
+        if (k === 'other') return mt;
+        anyBody = true;
+        const base = mt.color ? mt.color.clone() : new THREE.Color(1, 1, 1);
+        let col;
+        if (k === 'skin') col = new THREE.Color(0xf6f0ff);
+        else if (k === 'hair') { col = avg(mt.map, base); const h = {}; col.getHSL(h); col.setHSL(h.h, Math.min(1, h.s * 1.2), Math.min(0.32, h.l)); }
+        else { col = avg(mt.map, base); const h = {}; col.getHSL(h);
+          // dull garments (VRoid denim/navy/grey) get a per-coach neon palette by garment type, 
+          if (h.s < 0.55 || h.l < 0.3) { const slot = /Top|Shirt|Vest|Jacket|Hood/i.test(mt.name) ? 0 : /Bottom|Pant|Skirt|Short|Legg/i.test(mt.name) ? 1 : /Shoe|Sock|Boot/i.test(mt.name) ? 2 : 3;
+            col.setHSL((hue0 + [0, 0.5, 0.17, 0.75][slot]) % 1, 0.95, [0.55, 0.45, 0.6, 0.55][slot]); }
+          else col.setHSL(h.h, Math.max(0.8, h.s), Math.min(0.62, Math.max(0.38, h.l))); }
+        // mostly self-lit flat colour (reads as flat paint) + a little real light for volume; total ≤ ~0.93 so only the glow blooms
+        const nm = new THREE.MeshToonMaterial({ color: col.clone().multiplyScalar(0.42), emissive: col.clone().multiplyScalar(0.66), gradientMap: ramp, name: mt.name, transparent: mt.transparent, alphaTest: mt.alphaTest || (mt.transparent ? 0.5 : 0), side: mt.side });
+        if (mt.transparent || mt.alphaTest) nm.alphaMap = null, nm.map = mt.map; // keep cut-outs (hair strands) via the texture's alpha
+        if (nm.map) { nm.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n  diffuseColor.a *= texture2D( map, vMapUv ).a;\n#endif'); }; }
+        return nm;
+      });
+      mesh.material = Array.isArray(mesh.material) ? out : out[0];
+      if (!anyBody) continue;
+      // glow hull: same geometry + skeleton, back faces pushed out along the skinned normal.
+      // Per material group: only body/cloth/hair groups glow (no rings around hidden eyes / brows).
+      const hullMat = Array.isArray(mesh.material) ? out.map(m => (m === HIDDEN || m === skinLike || !m.visible || !m.isMeshToonMaterial) ? HIDDEN : this.glowMat) : this.glowMat;
+      const hull = new THREE.SkinnedMesh(mesh.geometry, hullMat);
+      hull.bind(mesh.skeleton, mesh.bindMatrix); hull.bindMode = mesh.bindMode;
+      hull.position.copy(mesh.position); hull.quaternion.copy(mesh.quaternion); hull.scale.copy(mesh.scale);
+      hull.frustumCulled = false; hull.renderOrder = -1; mesh.parent.add(hull);
+    }
+    this.jd = true;
+  }
+  setGlow(color) { if (this.glowMat) this.glowMat.color.set(color).multiplyScalar(1.35); }
+}

@@ -1,0 +1,19 @@
+# local only
+notes/
+node_modules/
+_npm/node_modules/
+_data/
+.DS_Store
+.env*
+*.pem
+*.key
+__pycache__/
+# third-party downloads
+tools/makehuman/dl/
+# AIST++-derived motion: private testing only, replaced before release
+data/mocap-moves.json
+# AGPL, dev comparison only
+vendor/essentia*
+# optional CC0 avatars (large)
+assets/avatars/*
+!assets/avatars/mh_*.vrm

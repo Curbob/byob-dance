@@ -1,0 +1,389 @@
+// choreo.js — turn an analysis (beats + sections) into a deterministic dance routine, and sample it with
+// "animator" polish: overlapping action between body parts, hip figure-8, weight shift, breathing, beat bounce.
+import { MOVES, MOVE_BY_ID, sampleMove, LEVELS, stepsOf, armActivity, makeCombo } from './moves.js';
+import { lerpPose, mirrorPose, solve } from './skeleton.js';
+import { isDropped } from './curation.js';
+
+function rng(seed) { // mulberry32
+  let a = seed >>> 0;
+  return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+const PHRASE_BEATS = 32; // 8 bars: four different moves, each done then mirrored
+export const GENRES = { BR: 'Break', PO: 'Pop', LO: 'Lock', MH: 'Middle Hip-hop', LH: 'LA Hip-hop', HO: 'House', WA: 'Waack', KR: 'Krump', JS: 'Street Jazz', JB: 'Ballet Jazz' };
+
+/** Candidate moves for a song. source: 'mix' | 'mocap' | 'hand'; style: 'auto' | genre code. */
+function movePool(opts, rand) {
+  const { source = 'mix', style = 'auto', bpm = 120 } = opts;
+  const hand = MOVES.filter(m => m.energy > 0 && !m.mocap && !m.pose && !isDropped(m));
+  let mocap = MOVES.filter(m => m.mocap && !isDropped(m));
+  // tempo match: clips are time-warped onto the song's beats; keep warps within ~±35%
+  const fold = (r) => { while (r > 1.5) r /= 2; while (r < 0.75) r *= 2; return r; };
+  const warp = (m) => Math.abs(Math.log2(fold(bpm / m.srcBpm)));
+  mocap = mocap.filter(m => warp(m) < 0.45);
+  let genres = [];
+  if (style !== 'auto') genres = [style];
+  else genres = [...new Set(mocap.map(m => m.genre))]; // mix every style; the vocabulary picker ranks by arm work
+  mocap = mocap.filter(m => genres.includes(m.genre));
+  let pool = source === 'hand' || !mocap.length ? hand : source === 'mocap' ? mocap : [...mocap, ...hand];
+  // difficulty level: cap (and for Hard, floor) move difficulty; fall back gracefully if the pool gets thin
+  const L = LEVELS[opts.level || 'normal'] || LEVELS.normal;
+  const lv = pool.filter(m => m.difficulty <= L.max && m.difficulty >= (L.min || 0));
+  if (lv.length >= 8) pool = lv;
+  else { const capped = pool.filter(m => m.difficulty <= L.max); if (capped.length >= 8) pool = capped; else pool = [...pool].sort((a, b) => a.difficulty - b.difficulty).slice(0, Math.max(8, Math.ceil(pool.length / 3))); }
+  // simplicity: cap the number of distinct key poses per move (moves are 2–3 steps, repeated)
+  const simple = pool.filter(m => stepsOf(m) <= L.steps);
+  pool = simple.length >= 8 ? simple : [...pool].sort((a, b) => stepsOf(a) - stepsOf(b)).slice(0, 8);
+  return { pool, genres };
+}
+
+/** The song's move vocabulary: a few moves spread across energy levels, reused all song long. */
+function pickVocab(POOL, n, rand, prefMin = 0, L = LEVELS.normal) {
+  if (POOL.length <= n) return POOL;
+  // keep each level distinct from the one below: prefer moves above the easier level's range when there are enough
+  const pref = POOL.filter(m => m.difficulty >= prefMin);
+  let SRC = pref.length >= n + 2 ? pref : POOL;
+  // dance-game moves are arm-led: prefer clips whose hands actually go somewhere
+  const army = SRC.filter(m => (armActivity(m), m.armReach) >= ARM_OK);
+  if (army.length >= n + 2) SRC = army;
+  const usage = {}, out = []; let big = 0;
+  for (let i = 0; i < n; i++) {
+    const e = n === 1 ? 0.5 : i / (n - 1);
+    const pool = big >= 2 ? SRC.filter(m => !BIG.has(domOf(m))) : SRC;
+    const m = pickMove(e, rand, usage, out.map(x => x.id), pool);
+    out.push(m); if (BIG.has(domOf(m))) big++;
+  }
+  // bridges need body moves: make sure ≥2 of the vocabulary aren't arm-only
+  const body = () => out.filter(m => domOf(m) !== 'arms').length;
+  const extra = POOL.filter(m => domOf(m) !== 'arms' && !out.includes(m) && (big < 2 || !BIG.has(domOf(m))));
+  for (let k = out.length - 1; k >= 0 && body() < 2 && extra.length; k--) if (domOf(out[k]) === 'arms' && k > 0) out[k] = extra.splice(Math.floor(rand() * extra.length), 1)[0];
+  return out;
+}
+
+/**
+ * "Combine a couple": any vocabulary move whose arms stay small (feet-led footwork/groove/pop clips) gets the
+ * arm pattern of a big-arm move layered on top. Donors: arm-led, not jumps/turns, within the level's
+ * difficulty/steps caps, each donor used once per song so combos stay distinct.
+ */
+export const ARM_OK = 0.5;
+function armUp(vocab, rand, L, donorsFrom) {
+  const used = new Set(vocab.map(m => m.id));
+  const donors = donorsFrom.filter(d => !d.pose && !d.combo && d.energy > 0 && (armActivity(d), d.armReach) >= 0.6 && !BIG.has(domOf(d))
+    && d.difficulty <= L.max && stepsOf(d) <= L.steps + 1 && !used.has(d.id));
+  return vocab.map(m => {
+    if (m.pose || (armActivity(m), m.armReach) >= ARM_OK || BIG.has(domOf(m)) || !donors.length) return m;
+    // a donor long enough to cover the base without holding its last frame, energy close to the base
+    const ok = donors.filter(d => !d.mocap || d.beats >= m.beats);
+    if (!ok.length) return m;
+    ok.sort((a, b) => Math.abs(a.energy - m.energy) - Math.abs(b.energy - m.energy));
+    const d = ok[Math.floor(rand() * Math.min(3, ok.length))];
+    donors.splice(donors.indexOf(d), 1);
+    return makeCombo(m, d);
+  });
+}
+
+// pose distance used for transition-aware picking (legs matter most: they cause foot sliding in crossfades)
+const TW = { lLAbd: 2, lLFlx: 2, lKnee: 2, rLAbd: 2, rLFlx: 2, rKnee: 2, lLTw: 1, rLTw: 1, spF: 1, spS: 1, spT: 1, lAbd: 0.5, rAbd: 0.5, lFlx: 0.5, rFlx: 0.5, lElb: 0.3, rElb: 0.3 };
+function poseDist(a, b) { let s = 0; for (const k in TW) s += TW[k] * (a[k] - b[k]) ** 2; return Math.sqrt(s); }
+const endPose = (m, mirror) => sampleMove(m, Math.max(0, m.beats - 1e-3), mirror);
+const startPose = (m, mirror) => sampleMove(m, 0, mirror);
+
+function pickMove(energy, rand, usage, exclude, POOL, prevEnd = null) {
+  const target = 1 + 2 * energy;
+  let pool = POOL.filter(m => Math.abs(m.energy - target) <= 0.75 && !exclude.includes(m.id));
+  if (pool.length < 4) pool = POOL.filter(m => Math.abs(m.energy - target) <= 1.25 && !exclude.includes(m.id));
+  if (!pool.length) pool = POOL.filter(m => !exclude.includes(m.id));
+  const minUse = Math.min(...pool.map(m => usage[m.id] || 0));
+  let fresh = pool.filter(m => (usage[m.id] || 0) === minUse);
+  let m;
+  if (prevEnd && fresh.length > 1) { // motion-graph style: of 6 random fresh candidates, take the smoothest transition
+    const cand = []; for (let i = 0; i < Math.min(6, fresh.length); i++) cand.push(fresh.splice(Math.floor(rand() * fresh.length), 1)[0]);
+    cand.sort((a, b) => poseDist(prevEnd, startPose(a, false)) - poseDist(prevEnd, startPose(b, false)));
+    m = cand[0];
+  } else m = fresh[Math.floor(rand() * fresh.length)];
+  usage[m.id] = (usage[m.id] || 0) + 1;
+  return m;
+}
+// ---------------------------------------------------------------------------------------------
+// Routine grammar (1-bar units, repeated choruses):
+//  * unit = 1 bar (4 beats); chorus hooks use 2-beat moves; plain back-to-back repeats are normal,
+//    mirror at most ~half the pairs; a phrase may end on a held pose
+//  * chorus = signature block, identical every time, hook (signature move) on the first downbeat and the
+//    hook repeated twice; only the exit bar changes between occurrences
+//  * bridges get their own pool (turns/jumps/travel/footwork); elsewhere max 1 jump/turn per 8 bars
+//  * ~3 Star Moves per song on chorus exits (first, middle, final chorus), always the same pose-like move
+// ---------------------------------------------------------------------------------------------
+const HAND_DOM = { spin: 'turn', jacks: 'jump', jumpClap: 'jump', grapevine: 'travel', runningMan: 'footwork', heelTap: 'footwork',
+  charleston: 'footwork', sideKick: 'footwork', kneeLift: 'footwork', twist: 'groove', hipRoll: 'groove', bodyWave: 'groove', shimmy: 'groove' };
+export const domOf = (m) => m.tags?.dom || HAND_DOM[m.id] || 'arms';
+const BIG = new Set(['jump', 'turn']);
+
+// slot = [letter, mirror, beats]; 'H' = held pose.
+// Repetition budget (user feedback: repeats help, but not one move for a long part of the song):
+// a move runs at most 2 bars in a row, then something else; each section uses ~4 moves; the chorus is the
+// only thing that repeats across the song (identically, so players learn it).
+const VERSE_T = [
+  [['A', 0, 4], ['A', 0, 4], ['B', 0, 4], ['B', 1, 4], ['C', 0, 4], ['C', 0, 4], ['D', 0, 4], ['H', 0, 4]],
+  [['A', 0, 4], ['A', 1, 4], ['B', 0, 4], ['B', 0, 4], ['C', 0, 4], ['C', 1, 4], ['D', 0, 4], ['D', 0, 4]],
+  [['A', 0, 4], ['A', 0, 4], ['B', 0, 4], ['B', 0, 4], ['D', 0, 4], ['D', 1, 4], ['C', 0, 4], ['C', 0, 4]],
+];
+const CHORUS_T = [['S', 0, 2], ['S', 0, 2], ['S', 1, 2], ['S', 1, 2], ['X', 0, 4], ['X', 0, 4],
+  ['Y', 0, 2], ['Y', 0, 2], ['Y', 1, 2], ['Y', 1, 2], ['Z', 0, 4], ['EXIT', 0, 4]];
+// Easy: no 2-beat switches — the hook is one bar each side
+const CHORUS_EASY = [['S', 0, 4], ['S', 1, 4], ['X', 0, 4], ['X', 0, 4], ['Y', 0, 4], ['Y', 1, 4], ['Z', 0, 4], ['EXIT', 0, 4]];
+const BRIDGE_T = [['A', 0, 4], ['A', 1, 4], ['B', 0, 4], ['B', 0, 4], ['C', 0, 4], ['C', 1, 4], ['D', 0, 4], ['H', 0, 4]];
+// Easy/Normal: simple moves, each done for 2 bars (same side, or one side then the other), 4 moves per 8 bars
+const VERSE_SIMPLE = [
+  [['A', 0, 4], ['A', 0, 4], ['B', 0, 4], ['B', 1, 4], ['C', 0, 4], ['C', 0, 4], ['D', 0, 4], ['D', 1, 4]],
+  [['A', 0, 4], ['A', 1, 4], ['B', 0, 4], ['B', 0, 4], ['C', 0, 4], ['C', 1, 4], ['D', 0, 4], ['D', 0, 4]],
+  [['A', 0, 4], ['A', 0, 4], ['B', 0, 4], ['B', 1, 4], ['C', 0, 4], ['C', 1, 4], ['D', 0, 4], ['D', 0, 4]],
+];
+const CHORUS_SIMPLE = [['S', 0, 2], ['S', 0, 2], ['S', 1, 2], ['S', 1, 2], ['X', 0, 4], ['X', 0, 4],
+  ['Y', 0, 4], ['Y', 1, 4], ['Z', 0, 4], ['EXIT', 0, 4]];
+const BRIDGE_SIMPLE = [['A', 0, 4], ['A', 0, 4], ['B', 0, 4], ['B', 1, 4], ['C', 0, 4], ['C', 0, 4], ['D', 0, 4], ['H', 0, 4]];
+const HOLDS = ['poseHip', 'posePoint'];
+
+function fillTemplate(T, energy, rand, usage, POOL, opts = {}) {
+  const map = {}, out = []; let big = 0;
+  for (const [L, mir, beats] of T) {
+    if (L === 'H') { out.push({ moveId: HOLDS[Math.floor(rand() * HOLDS.length)], mirror: !!mir, beats }); continue; }
+    if (!map[L]) {
+      const last = out[out.length - 1], prevEnd = last ? endPose(MOVE_BY_ID[last.moveId], last.mirror) : null;
+      let pool = POOL;
+      if (opts.bridge) { // bridges are the body-move section: may reach past the song vocabulary for non-arm moves
+        const bp = [...new Set([...POOL, ...(opts.bridgePool || [])])].filter(m => domOf(m) !== 'arms' && !Object.values(map).includes(m.id)); if (bp.length >= 1) pool = bp; }
+      else if (big >= 1) pool = POOL.filter(m => !BIG.has(domOf(m)));
+      if (opts.signature && L === 'S') { const sp = pool.filter(m => domOf(m) === 'arms' || domOf(m) === 'groove'); if (sp.length >= 3) pool = sp; }
+      const m = pickMove(energy, rand, usage, [...Object.values(map), ...(opts.avoid && !out.length ? [opts.avoid] : [])], pool, prevEnd);
+      map[L] = m.id; if (BIG.has(domOf(m))) big++;
+    }
+    out.push({ moveId: map[L], mirror: !!mir, beats: Math.min(beats, MOVE_BY_ID[map[L]].beats) });
+  }
+  return out;
+}
+
+/**
+ * routine = { timeline: [{beat, beats, moveId, mirror, seg, gold?, boost?}], phrases: {label: slots}, seed }
+ * `beat` is an index into analysis.beats (integer).
+ */
+export function buildRoutine(an, seed = 1, opts = {}) {
+  const rand = rng(seed), usage = {}, phrases = {}, timeline = [], seen = {};
+  const { pool: FULL, genres } = movePool({ bpm: an.bpm, ...opts }, rand);
+  const L = LEVELS[opts.level || 'normal'] || LEVELS.normal;
+  // bigger per-song vocabulary: ~4 moves per section so nothing fills a long stretch of the song
+  const VOCAB = { easy: 12, normal: 14, hard: 16 }[opts.level || 'normal'] || L.vocab;
+  // arm combos (donor arms layered on feet-led moves) are OFF by default since the 41 arm-led hand moves landed
+  // (user call, round 11); ?combos=1 / opts.combos brings them back
+  const vocab = pickVocab(FULL, VOCAB, rand, L.prefMin || 0, L);
+  const POOL = !opts.combos ? vocab : armUp(vocab, rand, L,
+    [...MOVES.filter(m => !m.mocap && !isDropped(m)), ...(opts.source === 'hand' ? [] : FULL.filter(m => m.mocap))]);
+  const nBeats = an.beats.length;
+  const segBeat = (bar) => bar < an.bars.length ? an.bars[bar].beatIdx : nBeats;
+  const first = an.bars.length ? an.bars[0].beatIdx : 0;
+  if (first > 0) timeline.push({ beat: 0, beats: first, moveId: 'ready', mirror: false, seg: -1 });
+  const finishAt = Math.max(first, nBeats - 4);
+  // one Star Move per song: a pose-like, arm-led move, reused on every gold chorus exit
+  const goldId = (opts.level === 'easy' ? ['posePoint', 'reach', 'disco'] : ['posePoint', 'disco', 'reach', 'punch'])[Math.floor(rand() * (opts.level === 'easy' ? 3 : 4))];
+  for (let k = POOL.length - 1; k >= 0; k--) if (POOL[k].id === goldId && POOL.length > 8) POOL.splice(k, 1);
+  const chorusIdx = an.segments.map((s, i) => s.role === 'chorus' ? i : -1).filter(i => i >= 0);
+  const goldSegs = new Set(chorusIdx.length <= 3 ? chorusIdx : [chorusIdx[0], chorusIdx[chorusIdx.length >> 1], chorusIdx[chorusIdx.length - 1]]);
+  const lastChorus = chorusIdx[chorusIdx.length - 1];
+  let choruses = 0;
+  const easy = opts.level === 'easy', hard = opts.level === 'hard';
+  an.segments.forEach((sg, si) => {
+    const occ = seen[sg.label] || 0; seen[sg.label] = occ + 1;
+    let slots;
+    if (sg.role === 'chorus') {
+      if (!phrases[sg.label]) phrases[sg.label] = fillTemplate(easy ? CHORUS_EASY : hard ? CHORUS_T : CHORUS_SIMPLE, Math.max(sg.energy, 0.55), rand, usage, POOL, { signature: true, avoid: timeline[timeline.length - 1]?.moveId });
+      slots = phrases[sg.label].map(x => ({ ...x }));
+      const exit = slots[slots.length - 1], prevSlot = slots[slots.length - 2];
+      if (goldSegs.has(si)) Object.assign(exit, { moveId: goldId, mirror: false, beats: 4, gold: true });
+      else if (occ % 2 === 1) Object.assign(exit, { moveId: prevSlot.moveId, mirror: !prevSlot.mirror }); // side swap
+      choruses++;
+    } else if (sg.role === 'bridge' || (choruses >= 2 && sg.energy < 0.5 && sg.role !== 'outro')) {
+      if (!phrases[sg.label]) phrases[sg.label] = fillTemplate(hard ? BRIDGE_T : BRIDGE_SIMPLE, sg.energy, rand, usage, POOL, { bridge: true, bridgePool: FULL, avoid: timeline[timeline.length - 1]?.moveId });
+      slots = phrases[sg.label];
+    } else {
+      if (!phrases[sg.label]) { const VT = hard ? VERSE_T : VERSE_SIMPLE; phrases[sg.label] = fillTemplate(VT[Math.floor(rand() * VT.length)], sg.energy, rand, usage, POOL, { avoid: timeline[timeline.length - 1]?.moveId }); }
+      slots = phrases[sg.label];
+      if (hard && occ % 2 === 1) { // Hard only: returning verse swaps one move (Easy/Normal repeat it exactly)
+        const ids = [...new Set(slots.map(x => x.moveId).filter(id => !MOVE_BY_ID[id].pose))], victim = ids[Math.min(2, ids.length - 1)];
+        const m = pickMove(sg.energy, rand, usage, ids, POOL.filter(x => !BIG.has(domOf(x))));
+        slots = slots.map(x => x.moveId === victim ? { ...x, moveId: m.id, beats: Math.min(x.beats, m.beats) } : x);
+      }
+    }
+    let pos = segBeat(sg.startBar); const end = Math.min(segBeat(sg.endBar), finishAt); let i = 0, pass = 0;
+    // intro: hold a ready pose for the first bar (coaches start frozen / walk in)
+    if (sg.role === 'intro' && si === 0 && end - pos >= 8) { timeline.push({ beat: pos, beats: 4, moveId: 'ready', mirror: false, seg: si }); pos += 4; }
+    const isChorus = sg.role === 'chorus', isBridge = !isChorus && (sg.role === 'bridge' || (choruses >= 2 && sg.energy < 0.5 && sg.role !== 'outro'));
+    while (pos < end) {
+      // long verse/bridge: each further 8-bar pass gets its own fresh phrase instead of looping the first one
+      // (the chorus loops on purpose: its hook is the part players learn)
+      if (i && i % slots.length === 0 && !isChorus) {
+        pass++; const key = `${sg.label}#${pass}`;
+        if (!phrases[key]) { const T = isBridge ? (hard ? BRIDGE_T : BRIDGE_SIMPLE) : (hard ? VERSE_T : VERSE_SIMPLE)[Math.floor(rand() * 3)];
+          phrases[key] = fillTemplate(T, sg.energy, rand, usage, POOL, { bridge: isBridge, bridgePool: FULL, avoid: timeline[timeline.length - 1]?.moveId }); }
+        slots = phrases[key]; i = 0;
+      }
+      const it = slots[i % slots.length], len = Math.min(it.beats, end - pos);
+      timeline.push({ beat: pos, beats: len, moveId: it.moveId, mirror: it.mirror, seg: si, ...(it.gold ? { gold: true } : {}), ...(si === lastChorus ? { boost: 1.25 } : {}) });
+      pos += len; i++;
+    }
+  });
+  if (nBeats - finishAt > 0) timeline.push({ beat: finishAt, beats: nBeats - finishAt, moveId: 'finish', mirror: false, seg: an.segments.length - 1 });
+  // repetition guard: where phrases meet (chorus exit → returning verse, gold → verse…) the same move could
+  // chain past 2 bars. Swap the overflowing non-chorus entries for another vocabulary move.
+  for (let k = 1, run = timeline[0].beats; k < timeline.length; k++) {
+    const e = timeline[k], p = timeline[k - 1];
+    run = e.moveId === p.moveId ? run + e.beats : e.beats;
+    if (run <= 8 || MOVE_BY_ID[e.moveId].pose || e.gold || an.segments[e.seg]?.role === 'chorus') continue;
+    const avoid = [p.moveId, timeline[k + 1]?.moveId, goldId].filter(Boolean);
+    const alt = pickMove(an.segments[e.seg]?.energy ?? 0.5, rand, usage, avoid, POOL.filter(m => !BIG.has(domOf(m))));
+    const orig = e.moveId;
+    for (let j = k; j < timeline.length && timeline[j].moveId === orig && timeline[j].seg === e.seg; j++) timeline[j].moveId = alt.id;
+    run = e.beats;
+  }
+  // root continuity: each entry starts where the previous one ended (no crossfade slide), then eases
+  // back to centre over ~ROOT_TAU beats so the dancer never wanders off.
+  let prevEnd = null; const R = { timeline };
+  timeline.forEach((e, k) => {
+    const m = MOVE_BY_ID[e.moveId], s0 = sampleMove(m, 0, e.mirror), s1 = sampleMove(m, Math.max(0, e.beats - 1e-3), e.mirror);
+    let cx = 0, cz = 0;
+    if (prevEnd) { cx = prevEnd[0] - s0.rootX; cz = prevEnd[1] - s0.rootZ; const L = Math.hypot(cx, cz); if (L > 0.5) { cx *= 0.5 / L; cz *= 0.5 / L; } }
+    e.carry = [+cx.toFixed(4), +cz.toFixed(4)];
+    const d = Math.exp(-e.beats / ROOT_TAU);
+    prevEnd = [s1.rootX + cx * d, s1.rootZ + cz * d];
+  });
+  const lock = footLockTrack(R, an, nBeats);
+  const usedGenres = [...new Set(POOL.filter(m => m.mocap).map(m => m.genre))];
+  const combos = Object.fromEntries(POOL.filter(m => m.combo).map(m => [m.id, m.combo.map(x => x.id)]));
+  return { lock, gold: goldId, level: opts.level || 'normal', format: 'dance-routine/0.5', seed, phrases, timeline, genres: usedGenres, combos, source: opts.source || 'mix' };
+}
+
+/** Fractional beat position for a song time (extrapolates before first / after last beat). */
+export function beatPosition(beats, t) {
+  const n = beats.length; if (!n) return 0;
+  if (t <= beats[0]) { const p = n > 1 ? beats[1] - beats[0] : 0.5; return (t - beats[0]) / p; }
+  if (t >= beats[n - 1]) { const p = n > 1 ? beats[n - 1] - beats[n - 2] : 0.5; return n - 1 + (t - beats[n - 1]) / p; }
+  let lo = 0, hi = n - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (beats[mid] <= t) lo = mid; else hi = mid; }
+  return lo + (t - beats[lo]) / (beats[lo + 1] - beats[lo]);
+}
+
+function entryAt(tl, b) {
+  let lo = 0, hi = tl.length - 1; if (!tl.length || b < tl[0].beat) return -1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (tl[mid].beat <= b) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+
+const BLEND = 0.6; // beats of crossfade between moves
+const ROOT_TAU = 4; // beats for root carry-over to ease back to centre
+function withCarry(p, e, local) {
+  if (!e.carry) return p;
+  const d = Math.exp(-Math.max(0, local) / ROOT_TAU);
+  p.rootX += e.carry[0] * d; p.rootZ += e.carry[1] * d;
+  return p;
+}
+/** Precomputed foot-lock: walk the routine in small steps; while a foot is planted, shift the root to cancel its
+ *  horizontal motion (fixes mocap skating, crossfade slides, tempo-warp slide). Leaks back to 0 over ROOT_TAU beats. */
+const LOCK_STEP = 0.05;
+function footLockTrack(routine, an, nBeats) {
+  const n = Math.ceil((nBeats + 2) / LOCK_STEP) + 1, X = new Float32Array(n), Z = new Float32Array(n);
+  const tl = routine.timeline, leak = Math.exp(-LOCK_STEP / ROOT_TAU);
+  const maxStep = 3.0 * LOCK_STEP; // m per step (~0.9 m/s at 120 BPM): faster = swinging, not planted
+  let prev = null, cx = 0, cz = 0;
+  for (let i = 0; i < n; i++) {
+    const b = i * LOCK_STEP, J = solve(rawBase(routine, an, b, entryAt(tl, b)));
+    cx *= leak; cz *= leak;
+    if (prev) {
+      let dx = 0, dz = 0, c = 0;
+      for (const f of ['lAn', 'rAn']) {
+        const a = J[f], q = prev[f], mv = Math.hypot(a[0] - q[0], a[2] - q[2]);
+        if (a[1] < 0.085 && q[1] < 0.085 && mv < maxStep) { dx += a[0] - q[0]; dz += a[2] - q[2]; c++; }
+      }
+      if (c) { cx -= dx / c; cz -= dz / c; }
+    }
+    const L = Math.hypot(cx, cz); if (L > 0.6) { cx *= 0.6 / L; cz *= 0.6 / L; }
+    X[i] = cx; Z[i] = cz; prev = J;
+  }
+  return { step: LOCK_STEP, x: X, z: Z };
+}
+function lockAt(lock, b) {
+  if (!lock || b <= 0) return [0, 0];
+  const f = b / lock.step, i = Math.floor(f), u = f - i, n = lock.x.length - 1;
+  if (i >= n) return [lock.x[n], lock.z[n]];
+  return [lock.x[i] + (lock.x[i + 1] - lock.x[i]) * u, lock.z[i] + (lock.z[i + 1] - lock.z[i]) * u];
+}
+
+/** Raw choreographed pose at fractional beat b (move sampling + crossfade + planted-foot fix), no polish. */
+function rawPose(routine, an, b) {
+  const tl = routine.timeline, idx = entryAt(tl, b);
+  const p = rawBase(routine, an, b, idx);
+  const [lx, lz] = lockAt(routine.lock, b); p.rootX += lx; p.rootZ += lz;
+  return p;
+}
+function rawBase(routine, an, b, idx) {
+  const tl = routine.timeline;
+  if (idx < 0) return sampleMove(MOVE_BY_ID.idle, b);
+  if (b >= an.beats.length) return sampleMove(MOVE_BY_ID.finish, 3.5);
+  const e = tl[idx], m = MOVE_BY_ID[e.moveId], local = b - e.beat;
+  let pose = withCarry(sampleMove(m, local, e.mirror), e, local);
+  const prev = tl[idx - 1];
+  if (prev && local < BLEND) { // also blend plain repeats: a non-looping mocap clip restarting would pop
+    const pp = withCarry(sampleMove(MOVE_BY_ID[prev.moveId], b - prev.beat, prev.mirror), prev, b - prev.beat);
+    const u = local / BLEND; pose = lerpPose(pp, pose, u * u * (3 - 2 * u));
+  }
+  return pose;
+}
+
+// Overlapping action: hips/legs lead, then torso, upper arms, forearms, head trail slightly behind.
+// Offsets in beats. This is the single biggest "not a robot" trick in hand animation.
+const GROUPS = [
+  [0.04, ['rootX', 'rootZ', 'yaw', 'sway', 'jump', 'bob', 'lLAbd', 'lLFlx', 'lKnee', 'rLAbd', 'rLFlx', 'rKnee']],
+  [0.0, ['spF', 'spS', 'spT']],
+  [-0.05, ['lAbd', 'lFlx', 'lTw', 'rAbd', 'rFlx', 'rTw']],
+  [-0.1, ['lElb', 'rElb']],
+  [-0.12, ['hdN', 'hdT', 'hdR']],
+];
+
+/** Pose + cue info for a fractional beat position. opts: {mirror, groove, overlap, tSec}. */
+export function sampleRoutine(routine, an, b, opts = {}) {
+  const tl = routine.timeline, idx = entryAt(tl, b), e = idx >= 0 ? tl[idx] : null;
+  const segE = e && e.seg >= 0 ? an.segments[e.seg].energy : 0.4;
+  const isMocap = !!(e && MOVE_BY_ID[e.moveId].mocap);
+  const overlap = (opts.overlap ?? 1) * (isMocap ? 0.3 : 1); // real motion already has overlapping action
+  const pose = {};
+  for (const [dt, keys] of GROUPS) {
+    const p = rawPose(routine, an, b + dt * overlap);
+    for (const k of keys) pose[k] = p[k];
+  }
+  const groove = (opts.groove ?? 1) * (isMocap ? 0.25 : 1) * (e && e.moveId === 'finish' ? 0 : 1) * (b >= an.beats.length - 0.5 ? 0 : 1);
+  if (groove > 0) {
+    const amt = (0.35 + 0.65 * segE) * groove * (e?.boost || 1), ph = ((b % 1) + 1) % 1;
+    // bounce: sharp drop on the beat, quick recovery (squared cosine is snappier than a sine)
+    const bounce = Math.pow((Math.cos(2 * Math.PI * ph) + 1) / 2, 2);
+    pose.lKnee += 14 * amt * bounce; pose.rKnee += 14 * amt * bounce;
+    pose.lLFlx += 6 * amt * bounce; pose.rLFlx += 6 * amt * bounce;
+    pose.spF += 3 * amt * bounce; pose.hdN += 5 * amt * Math.pow((Math.cos(2 * Math.PI * (ph - 0.08)) + 1) / 2, 2);
+    // hip figure-8 over 2 beats, shoulders counter-rotate so the chest stays readable
+    const w = Math.PI * b;
+    pose.sway += 4 * amt * Math.sin(w); pose.rootX += 0.012 * amt * Math.sin(w);
+    pose.yaw += 4 * amt * Math.sin(w + Math.PI / 2); pose.spT -= 3 * amt * Math.sin(w + Math.PI / 2);
+    pose.spS -= 3 * amt * Math.sin(w);
+    // weight shift toward the planted foot
+    const lOut = Math.abs(pose.lLAbd - 4) + Math.abs(pose.lLFlx), rOut = Math.abs(pose.rLAbd - 4) + Math.abs(pose.rLFlx);
+    pose.rootX += 0.03 * Math.max(-1, Math.min(1, (rOut - lOut) / 30));
+    // loose arms: relaxed arms get a little swing instead of hanging dead
+    if (!isMocap) for (const [s, sign] of [['l', 1], ['r', -1]]) {
+      if (pose[s + 'Abd'] < 40 && pose[s + 'Flx'] < 30) pose[s + 'Flx'] += 7 * amt * Math.sin(w) * sign;
+    }
+    // tiny organic drift so held poses don't look frozen
+    const T = b * 0.37;
+    pose.hdR += 3 * Math.sin(T * 2.1 + 1.3); pose.hdT += 2 * Math.sin(T * 1.7 + 0.4);
+    pose.lElb += 4 * Math.sin(T * 2.9); pose.rElb += 4 * Math.sin(T * 2.3 + 2);
+  }
+  pose.spF += 1.5 * Math.sin(2 * Math.PI * (opts.tSec ?? 0) / 3.6); // breathing
+  const out = opts.mirror ? mirrorPose(pose) : pose;
+  const upcoming = [];
+  for (let k = Math.max(0, idx + 1); k < tl.length && upcoming.length < 10; k++) upcoming.push(tl[k]);
+  return { pose: out, entry: e, idx, upcoming, segIdx: e ? e.seg : -1 };
+}

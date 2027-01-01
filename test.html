@@ -1,0 +1,63 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Spike 001 — beat-sync test harness</title>
+<style>body{font:13px ui-monospace,monospace;background:#111;color:#ddd;padding:16px} pre{white-space:pre-wrap}</style>
+<h3>001 beat-sync harness</h3>
+<pre id="out">running…</pre>
+<script type="module">
+import { decodeArrayBuffer, analyzePCM } from './js/audio.js';
+import { buildRoutine } from './js/choreo.js';
+const out = document.getElementById('out');
+const log = s => { out.textContent += '\n' + s; };
+const params = new URLSearchParams(location.search);
+const methods = (params.get('methods') || 'custom,essentia').split(',');
+const only = params.get('only');
+
+// F-measure with ±70 ms tolerance (MIREX standard)
+function fmeasure(est, ref, tol = 0.07) {
+  const used = new Set(); let hit = 0; const errs = [];
+  for (const e of est) {
+    let bi = -1, bd = tol;
+    ref.forEach((r, i) => { const d = Math.abs(e - r); if (d <= bd && !used.has(i)) { bd = d; bi = i; } });
+    if (bi >= 0) { used.add(bi); hit++; errs.push(e - ref[bi]); }
+  }
+  const p = hit / (est.length || 1), r = hit / (ref.length || 1);
+  return { f: p + r ? 2 * p * r / (p + r) : 0, meanErrMs: errs.length ? 1000 * errs.reduce((a, b) => a + b, 0) / errs.length : null };
+}
+
+const results = [];
+(async () => {
+  out.textContent = '';
+  const manifest = await (await fetch('music/manifest.json')).json();
+  for (const m of manifest) {
+    if (only && !m.file.includes(only)) continue;
+    const ab = await (await fetch('music/' + m.file)).arrayBuffer();
+    const { pcm, sr } = await decodeArrayBuffer(ab);
+    const truth = m.truth ? await (await fetch('music/' + m.truth)).json() : null;
+    const row = { file: m.file, refBpm: m.bpm, duration: +(pcm.length / sr).toFixed(1) };
+    const beatSets = {};
+    for (const meth of methods) {
+      try {
+        const r = await analyzePCM(pcm, sr, meth);
+        beatSets[meth] = r.beats;
+        const ratio = r.bpm / m.bpm;
+        const o = { bpm: r.bpm, octave: Math.abs(ratio - 1) < 0.04 ? 'ok' : Math.abs(ratio - 2) < 0.08 ? 'DOUBLE' : Math.abs(ratio - 0.5) < 0.04 ? 'HALF' : 'WRONG',
+          nBeats: r.beats.length, firstBeat: r.beats[0], phase: r.downbeatPhase, ms: r.timings,
+          phrases: Object.entries(buildRoutine(r, 12345).phrases).map(([L,p])=>L+':'+p.filter(x=>!x.mirror).map(x=>x.moveId).join('+')).join('  '),
+          segments: r.segments.map(s => `${s.label}/${s.role}@${s.startBar}-${s.endBar} e${s.energy}`).join('  ') };
+        if (truth) {
+          Object.assign(o, fmeasure(r.beats, truth.beats));
+          // downbeat accuracy: fraction of estimated downbeats within 70ms of a true downbeat
+          const dbs = r.bars.map(b => b.start);
+          o.downbeatF = fmeasure(dbs, truth.downbeats).f;
+          o.truthSections = truth.sections.map(s => `${s.label}@${s.startBar}`).join(' ');
+        }
+        row[meth] = o;
+      } catch (e) { row[meth] = { error: String(e).slice(0, 300) }; }
+    }
+    if (beatSets.custom && beatSets.essentia) row.agreeF = +fmeasure(beatSets.custom, beatSets.essentia).f.toFixed(3);
+    results.push(row); log(JSON.stringify(row, null, 1));
+  }
+  window.__results = results; window.__done = true; log('DONE');
+})().catch(e => { log('FATAL ' + e.stack); window.__done = true; });
+</script>
