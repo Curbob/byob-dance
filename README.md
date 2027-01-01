@@ -49,9 +49,8 @@ them back. In the move library, set Source to "8-count combos" to watch each one
 ## What you get from a download
 
 The whole game: song analysis, routines, every avatar, the sample songs, and all the hand-made moves and combos. The
-menu shows our four dancers; add `?coaches=all` to the address for the earlier anime, neon and toon ones. One
-thing the author uses locally is left out because its licence doesn't allow sharing it: a set of motion-capture test
-moves (AIST Dance DB). The game notices it's missing and uses the hand-made moves. You can load your own `.vrm` avatar.
+menu shows our four dancers; add `?coaches=all` to the address for the earlier anime, neon and toon ones. Everyone
+gets the same moves; the scripts in `tools/mocap` are from an early experiment the game no longer uses. You can load your own `.vrm` avatar.
 
 ## Practice and Play
 
@@ -70,12 +69,10 @@ No music, no pictures. Your friend drops it on their song page and dances the sa
 arms. They need this game and their own copy of the same recording; a different bitrate or a bit of extra silence is fine.
 Scores come from each player's own computer, so this is for friends, not for leaderboards.
 
-Play uses only the hand-made moves everyone has, so every scored dance can be sent.
-
 ## Checks
 
 `node tools/timing-check.mjs` (moves land on the beat), `node tools/steps-check.mjs` (planted feet don't slide),
-`node tools/combo-check.mjs` (moves lead into each other) and `node tools/score-check.mjs` (standing still scores nothing) work from a plain download. The others need the motion-capture file.
+`node tools/combo-check.mjs` (moves lead into each other) and `node tools/score-check.mjs` (standing still scores nothing) are the main ones; all of them work from a plain download.
 
 The browser-based checks need `cd _npm && npm install` and Google Chrome.
 

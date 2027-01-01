@@ -16,10 +16,9 @@
   .tag { display: inline-block; background: #ffffff14; border-radius: 4px; padding: 0 5px; margin: 2px 2px 0 0; font-size: 10px; color: #ddd; }
 </style>
 <h1>Move library</h1>
-<div class="sub" id="sub">Live loop at 120 BPM + key poses (mocap rows show 8 evenly-spaced frames). 👎 Drop removes a move from every routine in this browser right away (reload the game); Export verdicts to keep them for good.</div>
+<div class="sub" id="sub">Live loop at 120 BPM + key poses. 👎 Drop removes a move from every routine in this browser right away (reload the game); Export verdicts to keep them for good.</div>
 <div class="bar">
-  <label>Source <select id="src"><option value="all">All moves</option><option value="combo">8-count combos</option><option value="hand">Hand-made</option><option value="mocap">Mocap</option></select></label>
-  <label>Genre <select id="genre"><option value="">Any</option></select></label>
+  <label>Source <select id="src"><option value="all">All moves</option><option value="combo">8-count combos</option></select></label>
   <label>Energy <select id="energy"><option value="">Any</option><option>1</option><option>2</option><option>3</option></select></label>
   <label>Focus <select id="dom"><option value="">Any</option><option>groove</option><option>arms</option><option>footwork</option><option>jump</option><option>turn</option></select></label>
   <label>Verdict <select id="verd"><option value="">Any</option><option value="none">Not rated</option><option value="keep">Kept</option><option value="drop">Dropped</option></select></label>
@@ -30,7 +29,7 @@
 </div>
 <div id="list"></div>
 <script type="module">
-import { MOVES, tooBusy, sampleMove, loadMocap, MOCAP_INFO } from './js/moves.js';
+import { MOVES, tooBusy, sampleMove } from './js/moves.js';
 import { drawPictogram } from './js/skeleton.js';
 import { COMBOS, setSides } from './js/combos.js';
 import { sampleRoutine } from './js/choreo.js';
@@ -39,12 +38,8 @@ const $ = (id) => document.getElementById(id);
 await loadCuration();
 function tally() { const v = Object.values(verdicts()); $('tally').textContent = `${v.filter(x => x === 'keep').length} kept · ${v.filter(x => x === 'drop').length} dropped`; }
 $('exp').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportCuration()], { type: 'application/json' })); a.download = 'curation.json'; a.click(); };
-try { await loadMocap(); $('sub').textContent += ` ${MOCAP_INFO.attribution}`; } catch (e) { $('sub').textContent += ' (mocap data not found)'; }
-const genres = [...new Set(MOVES.filter(m => m.mocap).map(m => m.genreName))].sort();
-for (const g of genres) { const o = document.createElement('option'); o.textContent = g; $('genre').appendChild(o); }
 const params = new URLSearchParams(location.search);
 if (params.get('src')) $('src').value = params.get('src');
-if (params.get('genre')) $('genre').value = params.get('genre');
 
 // a combo row plays the real thing: the combo, then the combo again on its other side, through the game's own motion
 const comboAn = { bpm: 120, beats: Array.from({ length: 48 }, (_, i) => i * 0.5), segments: [{ energy: 0.7, role: 'verse', label: 'A' }] };
@@ -57,8 +52,8 @@ const comboMoves = COMBOS.map(c => {
 });
 let live = []; const io = new IntersectionObserver(es => es.forEach(e => e.target._vis = e.isIntersecting));
 function render() {
-  const src = $('src').value, g = $('genre').value, en = $('energy').value, dom = $('dom').value, q = $('q').value.toLowerCase();
-  const list = (src === 'combo' ? comboMoves : MOVES).filter(m => (src === 'all' || src === 'combo' || (src === 'mocap') === !!m.mocap) && (!g || m.genreName === g) && (!en || m.energy == en)
+  const src = $('src').value, en = $('energy').value, dom = $('dom').value, q = $('q').value.toLowerCase();
+  const list = (src === 'combo' ? comboMoves : MOVES).filter(m => (!en || m.energy == en)
     && (!dom || m.tags?.dom === dom) && (!q || (m.name + m.id).toLowerCase().includes(q))
     && (!$('verd').value || ($('verd').value === 'none' ? !verdictOf(m.id) : verdictOf(m.id) === $('verd').value)));
   tally();

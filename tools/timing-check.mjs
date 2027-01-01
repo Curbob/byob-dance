@@ -1,12 +1,8 @@
 // timing-check.mjs — does each new move land on its beat, and does anything jump between moves?
 // node tools/timing-check.mjs   Runs the old and the new motion on the same routines. Works without the mocap file.
-import fs from 'node:fs';
-import { MOVE_BY_ID, sampleMove, loadMocap } from '../js/moves.js';
+import { MOVE_BY_ID, sampleMove } from '../js/moves.js';
 import { solve } from '../js/skeleton.js';
 import { buildRoutine, sampleRoutine } from '../js/choreo.js';
-const file = new URL('../data/mocap-moves.json', import.meta.url), hasMocap = fs.existsSync(file);
-globalThis.fetch = async () => ({ json: async () => JSON.parse(fs.readFileSync(file)) });
-if (hasMocap) await loadMocap();
 const beats = Array.from({ length: 384 }, (_, i) => 1 + i * 0.5), bars = Array.from({ length: 96 }, (_, i) => ({ beatIdx: i * 4 }));
 const plan = [['A', 0.3], ['B', 0.6], ['C', 0.9], ['B', 0.6], ['C', 0.9], ['D', 0.5], ['C', 0.9], ['A', 0.3]];
 const an = { bpm: 120, beats, bars, segments: plan.map(([L, e], i) => ({ startBar: i * 12, endBar: (i + 1) * 12, label: L, role: L === 'C' ? 'chorus' : 'verse', energy: e })) };
@@ -14,7 +10,7 @@ const q = (a, p) => { a = [...a].sort((x, y) => x - y); return a.length ? a[Math
 const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), rel = (J, k) => J[k].map((v, i) => v - J.chest[i]);
 const JOINTS = ['lHa', 'rHa', 'lKn', 'rKn', 'lAn', 'rAn', 'head', 'pelvis'];
 let fail = 0;
-for (const source of hasMocap ? ['hand', 'mix'] : ['hand']) for (const [name, opts] of [['old', { old: true }], ['new', {}], ['snap0', { snap: 0 }], ['snap1', { snap: 1 }]]) {
+for (const source of ['hand']) for (const [name, opts] of [['old', { old: true }], ['new', {}], ['snap0', { snap: 0 }], ['snap1', { snap: 1 }]]) {
   const err = [], late = [], pop = [], share = []; let slide = 0, planted = 0, top = 0;
   for (const seed of [777, 1, 42, 99, 2027]) {
     const r = buildRoutine(an, seed, { source }), at = (b) => solve(sampleRoutine(r, an, b, { ...opts, tSec: b * 0.5 }).pose);

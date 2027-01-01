@@ -1,18 +1,12 @@
 // level-check.mjs — difficulty levels produce different, appropriate routines.
-import fs from 'node:fs';
-import { MOVES, MOVE_BY_ID, loadMocap, moveArrows, stepsOf } from '../js/moves.js';
+import { MOVES, MOVE_BY_ID, moveArrows, stepsOf } from '../js/moves.js';
 import { buildRoutine } from '../js/choreo.js';
-globalThis.fetch = async () => ({ json: async () => JSON.parse(fs.readFileSync(new URL('../data/mocap-moves.json', import.meta.url))) });
-await loadMocap();
-const d = MOVES.filter(m => m.mocap).map(m => m.difficulty).sort((a, b) => a - b);
-console.log(`mocap difficulty: min ${d[0]} p25 ${d[d.length >> 2]} median ${d[d.length >> 1]} p75 ${d[(3 * d.length) >> 2]} max ${d[d.length - 1]}`);
-console.log('by level (mocap):', ['easy', 'normal', 'hard'].map(l => l + ' ' + MOVES.filter(m => m.mocap && m.difficulty <= { easy: 1.6, normal: 2.3, hard: 3 }[l] && m.difficulty >= (l === 'hard' ? 1.5 : 0)).length).join(', '));
 const beats = Array.from({ length: 420 }, (_, i) => 1 + i * 0.5), bars = Array.from({ length: 105 }, (_, i) => ({ beatIdx: i * 4 }));
 const plan = [['I', 'intro', 0.2, 4], ['V', 'verse', 0.45, 8], ['C', 'chorus', 0.8, 8], ['V', 'verse', 0.45, 8], ['C', 'chorus', 0.8, 8], ['B', 'bridge', 0.4, 8], ['C', 'chorus', 0.85, 8], ['O', 'outro', 0.3, 4]];
 let bar = 0; const segments = plan.map(([label, role, energy, n]) => { const s = { startBar: bar, endBar: bar + n, label, role, energy }; bar += n; return s; });
 const an = { beats, bars, segments, bpm: 120 };
 let fail = 0;
-for (const source of ['hand', 'mix', 'mocap']) {
+for (const source of ['hand']) {
   const stats = {};
   for (const level of ['easy', 'normal', 'hard']) {
     const r = buildRoutine(an, 4242, { source, level });

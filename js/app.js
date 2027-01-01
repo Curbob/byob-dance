@@ -2,8 +2,7 @@
 import { audioCtx, decodeArrayBuffer, sha256Hex, analyzePCM } from './audio.js';
 import { buildRoutine, beatPosition, sampleRoutine } from './choreo.js';
 import { loadCuration } from './curation.js';
-import { MOVE_BY_ID, signaturePose, loadMocap, MOCAP_INFO, moveArrows, LEVELS } from './moves.js';
-import { GENRES } from './choreo.js';
+import { MOVE_BY_ID, signaturePose, moveArrows, LEVELS } from './moves.js';
 import { drawPictogram } from './skeleton.js';
 import { Stage, NeonDancer } from './dancer.js';
 import { VrmDancer, AVATARS } from './avatar.js';
@@ -130,21 +129,17 @@ window.addEventListener('popstate', (e) => { if (e.state?.view === 'dance' && S.
 fetch('music/manifest.json').then(r => r.json()).then(list => { manifest = list; }).catch(() => {}).then(() => boot());
 function rebuild() {
   if (!S.an) return;
-  // Play mode sticks to the hand-made moves everyone has, so any scored dance can be sent to a friend
-  const share = title.mode === 'play'; $('source').disabled = share || !!S.challenge;
-  S.routine = S.challenge ? { ...S.challenge.routine } : buildRoutine(S.an, S.seed, { source: share ? 'hand' : $('source').value, style: $('style').value, level: $('level').value, phrasing: $('phrasing').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
+  S.routine = S.challenge ? { ...S.challenge.routine } : buildRoutine(S.an, S.seed, { source: 'hand', level: $('level').value, phrasing: $('phrasing').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
   camPlay.restart();
   S.routine.song = { title: S.song.name, sha256: S.song.sha, duration: +S.song.duration.toFixed(2), bpm: S.an.bpm };
-  const styleTxt = S.routine.genres.length && S.routine.source !== 'hand' ? ' · style: ' + S.routine.genres.map(g => GENRES[g]).join(' / ') : '';
-  $('songTitle').textContent = S.song.name; $('songSub').textContent = `${S.an.bpm.toFixed(1)} BPM · ${S.an.segments.length} sections · ${LEVELS[S.routine.level].label}${styleTxt} · ${S.song.sub}`;
+  $('songTitle').textContent = S.song.name; $('songSub').textContent = `${S.an.bpm.toFixed(1)} BPM · ${S.an.segments.length} sections · ${LEVELS[S.routine.level].label} · ${S.song.sub}`;
   cueEls.forEach(c => c.key = ''); updateDebug();
 }
-for (const [code, nm] of Object.entries(GENRES)) { const o = document.createElement('option'); o.value = code; o.textContent = nm; $('style').appendChild(o); }
 $('crewOn').onchange = () => { crew.on = $('crewOn').checked; stage.onCrewDropped = null; castCrew(); };
 stage.onCrewDropped = () => { $('crewOn').checked = false; showBanner('Solo: smoother here', '#ffffff'); };
 $('stageKind').onchange = () => { stage.setStage($('stageKind').value); stage.onTooSlow = null; }; // an explicit choice sticks
 stage.onTooSlow = () => { if (!S.playing) return; $('stageKind').value = 'simple'; stage.setStage('simple'); showBanner('Simple stage: smoother here', '#ffffff'); };
-$('source').onchange = rebuild; $('style').onchange = rebuild; $('level').onchange = rebuild; $('phrasing').onchange = rebuild;
+$('level').onchange = rebuild; $('phrasing').onchange = rebuild;
 $('btnNew').onclick = leaveDance;
 
 // ---------- play with the camera ----------
@@ -370,14 +365,11 @@ window.__S = S; // debug/test hook
 async function boot() {
   const q = new URLSearchParams(location.search);
   await loadCuration();
-  try { await loadMocap(); $('credit').textContent = `${MOCAP_INFO.count} mocap moves · ${MOCAP_INFO.attribution}`; }
-  catch (e) { console.warn('mocap moves unavailable', e); $('source').value = 'hand'; }
+  $('credit').textContent = '';
   if (q.get('stage')) { $('stageKind').value = q.get('stage'); stage.setStage(q.get('stage')); }
   if (q.get('crew') === '0') { $('crewOn').checked = false; crew.on = false; }
   if (q.get('motion')) $('motion').value = q.get('motion');
   if (q.get('snap')) { S.snap = +q.get('snap'); $('snap').value = S.snap; }
-  if (q.get('source')) $('source').value = q.get('source');
-  if (q.get('style')) $('style').value = q.get('style');
   if (q.get('phrasing')) $('phrasing').value = q.get('phrasing');
   if (q.get('level')) $('level').value = q.get('level');
   // dancer and level are remembered; the address bar wins over that
@@ -388,7 +380,7 @@ async function boot() {
   $('coach').addEventListener('change', keep); $('level').addEventListener('change', keep);
   history.replaceState(null, '');
   await setCoach($('coach').value);
-  $('credit').textContent += ' · Coach avatars: made with MakeHuman/MPFB2 (CC0)';
+  $('credit').textContent += 'Coach avatars: made with MakeHuman/MPFB2 (CC0)';
   if (q.get('method')) $('method').value = q.get('method');
   await title.start();
   if (q.get('sample')) {

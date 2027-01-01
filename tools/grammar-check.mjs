@@ -1,9 +1,6 @@
 // grammar-check.mjs — verify the routine grammar rules on a synthetic song structure.
-import fs from 'node:fs';
-import { MOVE_BY_ID, loadMocap } from '../js/moves.js';
+import { MOVE_BY_ID } from '../js/moves.js';
 import { buildRoutine, sampleRoutine, domOf } from '../js/choreo.js';
-globalThis.fetch = async () => ({ json: async () => JSON.parse(fs.readFileSync(new URL('../data/mocap-moves.json', import.meta.url))) });
-await loadMocap();
 const beats = Array.from({ length: 420 }, (_, i) => 1 + i * 0.5);
 const bars = Array.from({ length: 105 }, (_, i) => ({ beatIdx: i * 4 }));
 const plan = [['I', 'intro', 0.2, 4], ['V', 'verse', 0.45, 8], ['C', 'chorus', 0.8, 8], ['V', 'verse', 0.45, 8], ['C', 'chorus', 0.8, 8],
@@ -11,7 +8,7 @@ const plan = [['I', 'intro', 0.2, 4], ['V', 'verse', 0.45, 8], ['C', 'chorus', 0
 let bar = 0; const segments = plan.map(([label, role, energy, n]) => { const s = { startBar: bar, endBar: bar + n, label, role, energy }; bar += n; return s; });
 const an = { beats, bars, segments, bpm: 120 };
 let fail = 0; const ok = (c, msg) => { console.log((c ? 'PASS ' : 'FAIL ') + msg); if (!c) fail++; };
-for (const source of ['hand', 'mix', 'mocap']) {
+for (const source of ['hand']) {
   console.log(`\n== source ${source}`);
   const r = buildRoutine(an, 4242, { source });
   const tl = r.timeline;

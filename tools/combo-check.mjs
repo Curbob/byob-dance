@@ -1,12 +1,8 @@
 // combo-check.mjs — are the 8-count combos sound, and do routines built from them flow better than single moves?
-// node tools/combo-check.mjs   Works without the mocap file.
-import fs from 'node:fs';
-import { MOVE_BY_ID, loadMocap, tooBusy, LEVELS } from '../js/moves.js';
+// node tools/combo-check.mjs
+import { MOVE_BY_ID, tooBusy, LEVELS } from '../js/moves.js';
 import { COMBOS, setSides, flowCost, contrast } from '../js/combos.js';
 import { buildRoutine } from '../js/choreo.js';
-const file = new URL('../data/mocap-moves.json', import.meta.url), hasMocap = fs.existsSync(file);
-globalThis.fetch = async () => ({ json: async () => JSON.parse(fs.readFileSync(file)) });
-if (hasMocap) await loadMocap();
 let fail = 0; const ok = (c, msg) => { if (!c) fail++; console.log((c ? 'PASS ' : 'FAIL ') + msg); };
 const bad = COMBOS.filter(c => { let at = 0, split = false; for (const [id, n] of c.parts) { if (!MOVE_BY_ID[id]) return true; at += n; if (at === 4) split = true; } return at !== 8 || !split; });
 ok(!bad.length, `${COMBOS.length} combos are 8 counts long and split at 4 ${bad.map(c => c.id)}`);
@@ -18,7 +14,7 @@ const plan = [['I', 'intro', 0.2, 4], ['V', 'verse', 0.45, 8], ['C', 'chorus', 0
 let bar = 0; const segments = plan.map(([label, role, energy, n]) => { const s = { startBar: bar, endBar: bar + n, label, role, energy }; bar += n; return s; });
 const an = { bpm: 120, segments, beats: Array.from({ length: bar * 4 + 4 }, (_, i) => 1 + i * 0.5), bars: Array.from({ length: bar + 1 }, (_, i) => ({ beatIdx: i * 4 })) };
 const q = (a, p) => { a = [...a].sort((x, y) => x - y); return a[Math.floor((a.length - 1) * p)] ?? 0; };
-for (const source of hasMocap ? ['hand', 'mix'] : ['hand']) for (const level of ['easy', 'normal', 'hard']) {
+for (const source of ['hand']) for (const level of ['easy', 'normal', 'hard']) {
   const cost = {}; let busy = 0, combos = [], moves = [], over = 0, leak = 0;
   for (const phrasing of ['single', 'combo']) { const C = cost[phrasing] = [];
     for (let seed = 0; seed < 20; seed++) {

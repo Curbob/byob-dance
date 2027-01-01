@@ -1,17 +1,13 @@
-// steps-check.mjs — are the feet really planted? node tools/steps-check.mjs   Works without the mocap file.
-import fs from 'node:fs';
-import { MOVE_BY_ID, loadMocap } from '../js/moves.js';
+// steps-check.mjs — are the feet really planted? node tools/steps-check.mjs
+import { MOVE_BY_ID } from '../js/moves.js';
 import { solve } from '../js/skeleton.js';
 import { buildRoutine, sampleRoutine } from '../js/choreo.js';
-const file = new URL('../data/mocap-moves.json', import.meta.url), hasMocap = fs.existsSync(file);
-globalThis.fetch = async () => ({ json: async () => JSON.parse(fs.readFileSync(file)) });
-if (hasMocap) await loadMocap();
 const beats = Array.from({ length: 256 }, (_, i) => 1 + i * 0.5), bars = Array.from({ length: 64 }, (_, i) => ({ beatIdx: i * 4 }));
 const plan = [['A', 'verse', 0.4], ['C', 'chorus', 0.9], ['A', 'verse', 0.4], ['C', 'chorus', 0.9], ['B', 'bridge', 0.5], ['C', 'chorus', 0.9], ['C', 'chorus', 0.9], ['O', 'outro', 0.3]];
 const an = { bpm: 120, beats, bars, segments: plan.map(([label, role, energy], i) => ({ startBar: i * 8, endBar: i * 8 + 8, label, role, energy })) };
 const q = (a, p) => { a = [...a].sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p))] : 0; };
 let fail = 0;
-for (const source of hasMocap ? ['hand', 'mix', 'mocap'] : ['hand']) for (const [name, opts] of [['before', { steps: false }], ['steps', {}]]) {
+for (const source of ['hand']) for (const [name, opts] of [['before', { steps: false }], ['steps', {}]]) {
   let slide = 0, planted = 0, air = 0, jumpAir = 0, N = 0, steps = 0, both = 0, short = 0, ms = 0; const knee = [], pel = [], worst = [], below = [];
   for (const seed of [777, 1, 42]) {
     const r = buildRoutine(an, seed, { source }), t0 = performance.now(); sampleRoutine(r, an, 1, opts); ms = Math.max(ms, performance.now() - t0);
