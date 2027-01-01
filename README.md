@@ -54,7 +54,7 @@ moves (AIST Dance DB). The game notices it's missing and uses the hand-made move
 ## Practice and Play
 
 **Practice** needs no camera. **Play** uses a webcam to follow your arms and scores how well they match the coach (legs
-aren't scored yet). Stand far enough back that your head, hips and raised hands fit in the picture, one person at a time.
+aren't scored yet). It measures how far behind the coach you run, including the camera's own delay, and allows for it. Stand far enough back that your head, hips and raised hands fit in the picture, one person at a time.
 
 The camera picture never leaves your computer. Body tracking is a copy of Google's MediaPipe that runs in your browser,
 with its usage reporting to Google removed (see `vendor/mediapipe/README.md`), and the page's security policy only lets

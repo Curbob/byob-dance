@@ -7,7 +7,10 @@
 // by definition, and a move that barely leaves that position hardly counts.
 const ARM = 0.55; // the coach's arm length (m)
 const REST = { l: [0.06, -0.52, 0.1, -0.98], r: [-0.06, -0.52, -0.1, -0.98] };
-export const LAGS = Array.from({ length: 15 }, (_, i) => -0.1 + i * 0.05); // people follow a little late: up to 0.6 s is fine
+// Everyone runs a steady bit behind the coach: reaction time plus the camera's own delay (0.7 s in our first real test).
+// findLag() measures that from the dancing, and each move is then judged around it, so a slow camera costs no points.
+export const MAX_LAG = 1.1, LAG0 = 0.45, NEAR = 0.2;
+const lags = (a, b) => { const o = []; for (let x = a; x <= b + 1e-6; x += 0.05) o.push(x); return o; };
 
 export function coachArms(J) {
   const o = {}; for (const s of ['l', 'r']) { const a = J[s + 'Sh'], e = J[s + 'El'], h = J[s + 'Ha']; o[s] = [(e[0] - a[0]) / ARM, (e[1] - a[1]) / ARM, (h[0] - a[0]) / ARM, (h[1] - a[1]) / ARM]; } return o;
@@ -36,31 +39,37 @@ export function playerArms(L, aspect, scale) {
 const err2 = (a, b) => 0.35 * ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) + 0.65 * ((a[2] - b[2]) ** 2 + (a[3] - b[3]) ** 2);
 const toScore = (r) => Math.max(0, Math.min(1, (0.72 - r) / 0.44)); // within 28% of the "still" error = full marks
 
+/** The player's steady delay (s), or null if their dancing doesn't point to one (too short, standing still, random). */
+export function findLag(samples, coachAt) {
+  const S = samples.filter(s => s.arms.l || s.arms.r); if (S.length < 50 || S[S.length - 1].t - S[0].t < 7) return null;
+  const E = lags(-0.1, MAX_LAG).map(lag => { let e = 0, n = 0; for (const s of S) { const c = coachAt(s.t - lag); for (const k of ['l', 'r']) if (s.arms[k]) { e += err2(s.arms[k], c[k]); n++; } } return [e / n, lag]; });
+  const best = E.reduce((a, b) => (b[0] < a[0] ? b : a)), mean = E.reduce((a, b) => a + b[0], 0) / E.length; return best[0] < 0.8 * mean ? Math.max(0, best[1]) : null;
+}
 /**
  * samples: [{ t, arms }] in song seconds; coachAt(t) -> coach arms. Returns null if the player was out of view for most of it.
  * { score 0..1, l, r (per side, null = not used or not seen), weight 0..1, lag }
  */
-export function scoreMove(samples, from, to, coachAt) {
-  const S = samples.filter(s => s.t >= from - 0.1 && s.t <= to + 0.6); if (S.length < 4) return null;
+export function scoreMove(samples, from, to, coachAt, lag0 = null) {
+  const [near, far] = lag0 == null ? [0, 0.9] : [Math.max(-0.1, lag0 - NEAR), Math.min(MAX_LAG, lag0 + NEAR)];
+  const S = samples.filter(s => s.t >= from - 0.1 && s.t <= to + far); if (S.length < 4) return null;
   if (S.filter(s => s.arms.l || s.arms.r).length < S.length * 0.5) return null;
   let best = null;
-  for (const lag of LAGS) {
+  for (const lag of lags(near, far)) {
     const E = { l: 0, r: 0 }, R = { l: 0, r: 0 }, N = { l: 0, r: 0 };
     for (const s of S) { const t = s.t - lag; if (t < from || t > to) continue; const c = coachAt(t); for (const k of ['l', 'r']) if (s.arms[k]) { E[k] += err2(s.arms[k], c[k]); R[k] += err2(REST[k], c[k]); N[k]++; } }
     if (N.l + N.r < 4) continue;
-    const mean = (A) => { let x = 0; for (const k of ['l', 'r']) if (N[k]) x += A[k] / N[k]; return x; }, still = mean(R), floor = Math.max(still, 0.12), ratio = Math.sqrt(mean(E) / floor) + 0.04 * Math.max(0, lag - 0.35) / 0.25;
+    const mean = (A) => { let x = 0; for (const k of ['l', 'r']) if (N[k]) x += A[k] / N[k]; return x; }, still = mean(R), floor = Math.max(still, 0.12), ratio = Math.sqrt(mean(E) / floor);
     if (!best || ratio < best.ratio) { const side = (k) => (N[k] >= 3 && R[k] / N[k] > 0.08 ? toScore(Math.sqrt(E[k] / R[k])) : null);
       best = { ratio, score: toScore(ratio), l: side('l'), r: side('r'), weight: Math.min(1, still / 0.5), lag }; }
   }
   return best;
 }
 /** Is this arm right, right now? 0..1, allowing for reaction time. */
-export function liveMatch(arm, side, t, coachAt) { if (!arm) return 0; let e = 9; for (let lag = 0; lag <= 0.5; lag += 0.1) e = Math.min(e, err2(arm, coachAt(t - lag)[side])); return Math.max(0, Math.min(1, 1.25 - Math.sqrt(e) / 0.75)); }
+export function liveMatch(arm, side, t, coachAt, lag0 = LAG0) { if (!arm) return 0; let e = 9; for (let lag = lag0 - NEAR; lag <= lag0 + NEAR; lag += 0.1) e = Math.min(e, err2(arm, coachAt(t - lag)[side])); return Math.max(0, Math.min(1, 1.25 - Math.sqrt(e) / 0.75)); }
 export const RATINGS = [['Perfect', 0.8], ['Great', 0.6], ['Good', 0.35], ['Miss', -1]];
 export const rate = (s) => RATINGS.find(r => s >= r[1])[0];
 export function total(moves) {
   const M = moves.filter(m => m.res), W = M.reduce((a, m) => a + m.res.weight, 0), avg = (k) => { const X = M.filter(m => m.res[k] != null); return X.length ? X.reduce((a, m) => a + m.res[k], 0) / X.length : null; };
-  const lags = M.filter(m => m.res.score > 0.35).map(m => m.res.lag).sort((a, b) => a - b);
-  return { score: W ? M.reduce((a, m) => a + m.res.score * m.res.weight, 0) / W : 0, l: avg('l'), r: avg('r'), lag: lags.length ? lags[lags.length >> 1] : null, moves: M.length, unseen: moves.length - M.length,
+  return { score: W ? M.reduce((a, m) => a + m.res.score * m.res.weight, 0) / W : 0, l: avg('l'), r: avg('r'), moves: M.length, unseen: moves.length - M.length,
     counts: Object.fromEntries(RATINGS.map(([n]) => [n, M.filter(m => m.res.weight > 0.1 && rate(m.res.score) === n).length])) };
 }

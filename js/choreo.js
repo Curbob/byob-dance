@@ -180,6 +180,9 @@ function fillTemplate(T, energy, rand, usage, POOL, opts = {}) {
 // ---------------------------------------------------------------------------------------------
 const COMBO_COUNT = { easy: 6, normal: 6, hard: 7 };   // combos per song (2-3 moves each)
 const COMBO_DIFF = { easy: 1.15, normal: 1.65, hard: 2.4 };
+/** Do each move for two bars before changing? Always on Easy; on Normal when a single bar would go by too fast to copy. */
+const SLOW_BAR = 2.2; // seconds
+export const heldPace = (an, opts) => { const l = opts.level || 'normal'; return opts.pace ? opts.pace === 'held' : l === 'easy' || (l === 'normal' && 240 / (an.bpm || 120) < SLOW_BAR); };
 const meanOf = (c, k) => c.parts.reduce((s, [id, n]) => s + MOVE_BY_ID[id][k] * n, 0) / 8;
 const isBig = (m) => BIG.has(domOf(m)), comboBig = (c) => c.parts.some(([id]) => isBig(MOVE_BY_ID[id]));
 const bodyShare = (c) => c.parts.reduce((s, [id, n]) => s + (domOf(MOVE_BY_ID[id]) !== 'arms' ? n : 0), 0) / 8;
@@ -188,7 +191,7 @@ const bodyShare = (c) => c.parts.reduce((s, [id, n]) => s + (domOf(MOVE_BY_ID[id
 function comboBook(opts, rand, FULL, vocab, goldId) {
   const level = opts.level || 'normal', L = LEVELS[level] || LEVELS.normal, n = COMBO_COUNT[level] || 7, source = opts.source || 'mix';
   const allowed = (id) => { const m = MOVE_BY_ID[id]; return m && id !== goldId && !isDropped(m) && (isKept(m) || (m.difficulty <= L.max && !tooBusy(m, level))); };
-  const written = source === 'mocap' ? [] : COMBOS.filter(c => !isDropped(c) && c.parts.every(([id]) => allowed(id)) && (level !== 'easy' || c.parts.every(p => p[1] === 4))).map(setSides);
+  const written = source === 'mocap' ? [] : COMBOS.filter(c => !isDropped(c) && c.parts.every(([id]) => allowed(id)) && (!(level === 'easy' || opts.held) || c.parts.every(p => p[1] === 4))).map(setSides);
   // (on Hard, hand-made moves get paired up too: there are only a few written combos at that level)
   const clips = source === 'hand' && level !== 'hard' ? [] : pairUp(vocab.filter(m => (source === 'hand' || m.mocap) && m.id !== goldId), rand, { big: isBig, max: source === 'mocap' ? n + 2 : Math.ceil(n / 2) });
   // body-led combos for the bridge
@@ -214,7 +217,7 @@ function comboBook(opts, rand, FULL, vocab, goldId) {
 }
 
 /** Fill one 8-bar phrase with combos. kind: 'verse' | 'chorus' | 'bridge'. prev = last slot before it. */
-function comboPhrase(kind, energy, rand, book, prev, hard) {
+function comboPhrase(kind, energy, rand, book, prev, hard, held) {
   const target = 1 + 2 * energy, seenIds = [];
   const choose = (from) => {
     let pool = from.filter(c => !seenIds.includes(c)); const last = seenIds.length ? ends(seenIds[seenIds.length - 1], false)[0].id : prev?.moveId;
@@ -227,7 +230,8 @@ function comboPhrase(kind, energy, rand, book, prev, hard) {
   const rest = book.pick.filter(c => c !== book.hook), from = (kind === 'bridge' ? book.body : rest).filter(c => c !== book.hook);
   const P = kind === 'chorus' && book.hook ? book.hook : choose(from); if (P === book.hook) seenIds.push(P);
   const Q = choose(from), out = [];
-  const shape = kind === 'chorus' ? [[P, 0], [P, 1], [Q, 0], [P, 0, 'EXIT']] : kind === 'bridge' ? [[P, 0], [P, 1], [Q, 0], [Q, 1, 'H']]
+  // held: every move twice in a row (A A B B), so a combo lasts four bars and two of them fill the phrase
+  const shape = held ? (kind === 'chorus' ? [[P, 0], [P, 1, 'EXIT']] : kind === 'bridge' || rand() < 0.35 ? [[P, 0], [Q, 0, 'H']] : [[P, 0], [Q, 0]]) : kind === 'chorus' ? [[P, 0], [P, 1], [Q, 0], [P, 0, 'EXIT']] : kind === 'bridge' ? [[P, 0], [P, 1], [Q, 0], [Q, 1, 'H']]
     : hard && rand() < 0.5 ? [[P, 0], [Q, 0], [P, 1], [Q, 1]] : rand() < 0.35 ? [[P, 0], [P, 1], [Q, 0], [Q, 1, 'H']] : [[P, 0], [P, 1], [Q, 0], [Q, 1]];
   const side = new Map(); // which way round each combo is done the first time: whatever follows on best
   for (const [c, again, end] of shape) {
@@ -236,9 +240,9 @@ function comboPhrase(kind, energy, rand, book, prev, hard) {
       ? (([a, b]) => b < a - 0.02)([false, true].map(f => flowCost(MOVE_BY_ID[last.moveId], last.mirror, last.beats, MOVE_BY_ID[c.parts[0][0]], f))) : false);
     const flip = side.get(c) !== !!(again && c.flip); let at = 0;
     for (let i = 0; i < c.parts.length; i++) {
-      const [id, beats] = c.parts[i];
-      if (end && at >= 4) break;
-      out.push({ moveId: id, mirror: c.sides[i] !== flip, beats, combo: c.id, comboName: c.name, start: at === 0 });
+      const [id, beats] = c.parts[i], slot = { moveId: id, mirror: c.sides[i] !== flip, beats, combo: c.id, comboName: c.name };
+      if (end && at >= 4 && !held) break;
+      out.push({ ...slot, start: at === 0 }); if (held && !(end && at >= 4)) out.push({ ...slot });
       at += beats;
     }
     if (end === 'EXIT') { const i = c.parts.findIndex((_, k) => c.parts.slice(0, k).reduce((s, p) => s + p[1], 0) >= 4); out.push({ moveId: c.parts[i][0], mirror: c.sides[i] !== flip, beats: 4, combo: c.id, comboName: c.name }); }
@@ -271,8 +275,8 @@ export function buildRoutine(an, seed = 1, opts = {}) {
   const goldId = (opts.level === 'easy' ? ['posePoint', 'reach', 'disco'] : ['posePoint', 'disco', 'reach', 'punch'])[Math.floor(rand() * (opts.level === 'easy' ? 3 : 4))];
   for (let k = POOL.length - 1; k >= 0; k--) if (POOL[k].id === goldId && POOL.length > 8) POOL.splice(k, 1);
   // phrasing: 8-count combos (default) or the earlier one-move-at-a-time templates
-  const byCombo = (opts.phrasing || 'combo') === 'combo', book = byCombo ? comboBook(opts, rand, FULL, vocab, goldId) : null;
-  const fill = (kind, T, energy, o) => byCombo && book.pick.length >= 3 ? comboPhrase(kind, energy, rand, book, timeline[timeline.length - 1], opts.level === 'hard') : fillTemplate(T(), energy, rand, usage, POOL, o);
+  const byCombo = (opts.phrasing || 'combo') === 'combo', held = byCombo && heldPace(an, opts), book = byCombo ? comboBook({ ...opts, held }, rand, FULL, vocab, goldId) : null;
+  const fill = (kind, T, energy, o) => byCombo && book.pick.length >= 3 ? comboPhrase(kind, energy, rand, book, timeline[timeline.length - 1], opts.level === 'hard', held) : fillTemplate(T(), energy, rand, usage, POOL, o);
   const chorusIdx = an.segments.map((s, i) => s.role === 'chorus' ? i : -1).filter(i => i >= 0);
   const goldSegs = new Set(chorusIdx.length <= 3 ? chorusIdx : [chorusIdx[0], chorusIdx[chorusIdx.length >> 1], chorusIdx[chorusIdx.length - 1]]);
   const lastChorus = chorusIdx[chorusIdx.length - 1];
@@ -344,7 +348,7 @@ export function buildRoutine(an, seed = 1, opts = {}) {
   });
   const usedGenres = [...new Set(POOL.filter(m => m.mocap).map(m => m.genre))];
   const combos = Object.fromEntries(POOL.filter(m => m.combo).map(m => [m.id, m.combo.map(x => x.id)]));
-  return { gold: goldId, level: opts.level || 'normal', format: 'dance-routine/0.6', phrasing: byCombo ? 'combo' : 'single', seed, phrases, timeline, genres: usedGenres, combos, source: opts.source || 'mix' };
+  return { gold: goldId, level: opts.level || 'normal', format: 'dance-routine/0.6', phrasing: byCombo ? 'combo' : 'single', pace: held ? 'held' : 'quick', seed, phrases, timeline, genres: usedGenres, combos, source: opts.source || 'mix' };
 }
 
 /** Fractional beat position for a song time (extrapolates before first / after last beat). */

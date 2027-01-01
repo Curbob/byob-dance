@@ -119,7 +119,7 @@ $('btnNew').onclick = leaveDance;
 
 // ---------- play with the camera ----------
 const danceOpts = (t) => ({ mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', steps: $('motion').value === 'new', snap: S.snap });
-const camPlay = createCamPlay({ S, songTime: () => songTime(), play: () => play(), stop: () => stop(), rewind: () => { stop(); S.offset = 0; }, leave: () => leaveDance(),
+const camPlay = createCamPlay({ S, songTime: () => songTime(), play: () => play(), stop: () => stop(), rewind: () => { stop(); S.offset = 0; }, fps: () => fps, leave: () => leaveDance(),
   poseAt: (t) => sampleRoutine(S.routine, S.an, beatPosition(S.an.beats, t), danceOpts(t)).pose,
   timeOf: (b) => { const B = S.an.beats, i = Math.max(0, Math.min(B.length - 2, Math.floor(b))); return B[i] + (b - i) * (B[i + 1] - B[i]); } });
 window.__cam = camPlay;
@@ -274,7 +274,7 @@ function drawCombo(b, s) {
   const next = tl[n], count = Math.floor(b - c.beat + 1e-6);
   $('comboName').textContent = c.comboName;
   const prev = tl.slice(0, i).reverse().find(e => e.start);
-  $('comboNote').textContent = count >= 4 && next?.combo ? (next.combo !== c.combo ? 'next: ' + next.comboName : next.mirror !== c.mirror ? 'next: other side' : 'next: same again')
+  $('comboNote').textContent = next?.combo && next.beat - b <= 4 ? (next.combo !== c.combo ? 'next: ' + next.comboName : next.mirror !== c.mirror ? 'next: other side' : 'next: same again')
     : prev?.combo === c.combo ? (prev.mirror !== c.mirror ? 'other side' : 'again') : '';
   countEls.forEach((el, k) => el.classList.toggle('hit', k === count % 8));
 }

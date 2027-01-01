@@ -7,7 +7,7 @@ export const WHY = {
   insecure: 'Browsers only allow the camera on https pages or on 127.0.0.1 (this computer).',
 };
 export class Camera {
-  constructor(onPose) { this.onPose = onPose; this.video = document.createElement('video'); this.video.muted = true; this.video.playsInline = true; this.gen = 0; this.fps = 0; this.ms = 0; }
+  constructor(onPose) { this.onPose = onPose; this.video = document.createElement('video'); this.video.muted = true; this.video.playsInline = true; this.gen = 0; this.fps = 0; this.ms = 0; this.engine = 'CPU'; this.settling = true; }
   get aspect() { return this.video.videoWidth / (this.video.videoHeight || 1) || 4 / 3; }
   async start() {
     this.stop(); const gen = this.gen, fail = (k) => { const e = new Error(WHY[k] || 'The camera did not start.'); return e; };
@@ -24,18 +24,19 @@ export class Camera {
       const w = this.worker = new Worker(new URL('./tracker.worker.js', import.meta.url), { type: 'module' });
       w.onerror = (e) => { this.tracker = null; rej(new Error('The body tracker did not load. ' + (e.message || ''))); };
       w.onmessage = ({ data }) => {
+        if (data.engine) { this.engine = data.engine; return; }
         if (data.ready) return res(); if (data.error) { console.warn('tracker', data.error); this.tracker && rej(new Error('The body tracker did not load: ' + data.error)); this.busy = false; return; }
         this.busy = false; this.ms = this.ms * 0.9 + data.ms * 0.1; this.count++; const dt = performance.now() - this.since; if (dt > 1000) { this.fps = this.count * 1000 / dt; this.count = 0; this.since = performance.now(); }
         if (this.stream) this.onPose(data.L, data.at);
       };
-      w.postMessage({ start: true });
+      w.postMessage({ start: true, gpu: new URLSearchParams(location.search).get('camgpu') });
     }).catch((e) => { this.worker?.terminate(); this.tracker = null; throw e; });
   }
   pump(gen) {
     const v = this.video, next = (f) => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(f) : requestAnimationFrame(() => f(performance.now(), {})));
     const step = async (now, meta) => {
       if (gen !== this.gen) return; next(step); if (this.busy || v.readyState < 2) return; this.busy = true;
-      try { const at = meta.captureTime || now, frame = await createImageBitmap(v); if (gen !== this.gen) return frame.close(); this.worker.postMessage({ frame, at }, [frame]); } catch { this.busy = false; }
+      try { const at = meta.captureTime || now, frame = await createImageBitmap(v, { resizeWidth: 480, resizeHeight: Math.round(480 / this.aspect) }); if (gen !== this.gen) return frame.close(); this.worker.postMessage({ frame, at, settling: this.settling }, [frame]); } catch { this.busy = false; }
     };
     next(step);
   }

@@ -22,7 +22,7 @@ for (const source of ['hand', 'mix', 'mocap']) {
   const body = (si) => bySeg(si).slice(0, -1).map(e => e.moveId + e.mirror).join();
   ok(ch.every(i => body(i) === body(ch[0])), 'choruses identical except exit bar');
   const c0 = bySeg(ch[0]);
-  const st = c0.filter(e => e.start); ok(st.length === 4 && st[0].combo === st[1].combo && st[0].combo === st[3].combo && st[0].combo !== st[2].combo, `chorus opens and closes on its hook combo (${st[0].comboName})`);
+  const st = c0.filter(e => e.start); ok(r.pace === 'held' ? st.length === 2 && st[0].combo === st[1].combo : st.length === 4 && st[0].combo === st[1].combo && st[0].combo === st[3].combo && st[0].combo !== st[2].combo, `chorus opens and closes on its hook combo (${st[0].comboName})`);
   ok(tl.filter(e => e.start).every(e => { const at = segments[e.seg].startBar * 4; return (e.beat - at) % 4 === 0; }), 'combos start on a downbeat');
   const gold = tl.filter(e => e.gold);
   ok(gold.length >= 2 && gold.length <= 4 && new Set(gold.map(g => g.moveId)).size === 1, `${gold.length} star moves, all '${MOVE_BY_ID[r.gold].name}', on chorus exits`);
