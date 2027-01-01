@@ -42,7 +42,7 @@ for (const source of ['hand', 'mix', 'mocap']) {
   ok(diff === 0, `returning verse repeats exactly on Normal (diff ${diff})`);
   console.log('  chorus 1:', sig(ch[0]).split(' ').map(x => (MOVE_BY_ID[x.replace("'", '')]?.name || x) + (x.endsWith("'") ? "'" : '')).join(' | '));
   // runtime sanity: sample every frame, no NaN
-  let nan = 0; for (let b = -2; b < 425; b += 0.07) { const p = sampleRoutine(r, an, b, { tSec: b / 2 }).pose; if (Object.values(p).some(v => !Number.isFinite(v))) nan++; }
+  let nan = 0; for (let b = -2; b < 425; b += 0.07) { const p = sampleRoutine(r, an, b, { tSec: b / 2 }).pose; const nums = Object.values(p).flatMap(v => typeof v === 'object' ? Object.values(v).flatMap(f => Object.values(f)) : v); if (nums.length < 60 || nums.some(v => !Number.isFinite(v))) nan++; }
   ok(nan === 0, 'no NaN poses across the song');
 }
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASS');
