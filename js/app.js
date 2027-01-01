@@ -12,6 +12,9 @@ import { createTitle } from './title.js';
 import { getAudio } from './library.js';
 import { createCamPlay } from './camplay.js';
 import { getBest, forget } from './best.js';
+import { fingerprint, align } from './match.js';
+import { pack, missingMoves, shifted, armsAt, flipArms, cleanName, EXT } from './challenge.js';
+import { listSongs, saveChallenge } from './library.js';
 
 const $ = (id) => document.getElementById(id);
 const stage = new Stage($('stage')); window.__stage = stage;
@@ -19,7 +22,7 @@ const stage = new Stage($('stage')); window.__stage = stage;
 const vrmCoach = new VrmDancer(stage.scene, stage.camera); window.__vrmCoach = vrmCoach;
 const neonCoach = new NeonDancer(stage.scene);
 const crew = stage.crew = new Crew(stage); window.__crew = crew;
-const castCrew = () => { if (crew.on && S.song) return crew.cast($('coach').value, S.seed); };
+const castCrew = () => { const c = S.challenge; if (c) crew.setRival({ key: c.dancer, name: c.from, arms: (t) => { const a = armsAt(c, t - c.offset); return S.mirror === c.mirror ? a : flipArms(a); } }, $('coach').value); else if (crew.rival) crew.setRival(null); if (!c && crew.on && S.song) return crew.cast($('coach').value, S.seed); };
 // One load at a time, and only the latest choice: otherwise whichever file finishes last would win.
 let coachJob = Promise.resolve(), coachAsk = 0;
 function setCoach(v, buf = null) { const ask = ++coachAsk; return (coachJob = coachJob.then(() => (ask === coachAsk ? loadCoach(v, buf) : undefined))); }
@@ -77,7 +80,7 @@ async function loadSong(name, ab, sub = '', saved = null, say = () => {}) {
   if (!saved && r.key) try { localStorage.setItem(r.key, JSON.stringify(r.an)); } catch (_) { /* quota: fine, just don't cache */ }
   S.seed = parseInt(r.sha.slice(0, 8), 16); S.lastSeg = -2; S.lastGold = null;
   S.song = { name, sub, sha: r.sha, key: r.sha, buffer: r.buffer, duration: r.buffer.duration };
-  S.an = r.an; rebuild();
+  S.challenge = null; S.an = r.an; rebuild();
   title.hide(); drawTimelineBase(); castCrew(); wakeUI();
   return true;
 }
@@ -88,13 +91,37 @@ async function loadSample(file, say) {
   const r = await fetch('music/' + encodeURIComponent(m.file)); if (!r.ok) throw new Error('the file is missing');
   const ok = await loadSong(m.title, await r.arrayBuffer(), m.credit, null, say); if (ok) S.song.key = 'starter:' + m.file; return ok;
 }
+// ---------- challenges ----------
+const channels = (b) => Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, i) => b.getChannelData(i));
+/** Find your copy of the challenge's song, line it up with theirs, and load their routine onto it. rec = { ch, songId, ... } */
+async function openChallenge(rec, say) {
+  const ask = ++openAsk, ch = rec.ch; stop(); S.offset = 0; S.previewT = null; say('Looking for the song…');
+  const starter = manifest.find(m => m.file === ch.song.starter), mine = (await listSongs()).filter(s => s.id === ch.song.sha || Math.abs(s.duration - ch.song.duration) < 25);
+  const rank = (s) => (s.id === ch.song.sha ? 0 : s.id === rec.songId ? 1 : s.title.toLowerCase() === ch.song.title.toLowerCase() ? 2 : 3 + Math.abs(s.duration - ch.song.duration)); mine.sort((a, b) => rank(a) - rank(b));
+  const tries = [...(starter ? [{ title: starter.title, sub: starter.credit, key: 'starter:' + starter.file, get: () => fetch('music/' + encodeURIComponent(starter.file)).then(r => { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); }) }] : []), ...mine.map(s => ({ title: s.title, sub: s.artist, key: s.id, id: s.id, get: () => getAudio(s.id) }))];
+  for (const c of tries) {
+    let buffer, sha; try { const ab = await c.get(); sha = c.id || await sha256Hex(ab); buffer = await audioCtx.decodeAudioData(ab); } catch { continue; }
+    if (ask !== openAsk) return false; const print = fingerprint(channels(buffer), buffer.sampleRate), m = align(ch.print, print); if (!m.same) continue;
+    S.seed = 0; S.lastSeg = -2; S.lastGold = null; S.song = { name: c.title, sub: `${ch.from}'s challenge`, sha, key: c.key, buffer, duration: buffer.duration, print };
+    S.challenge = { ...ch, offset: m.offset, rec }; S.an = shifted(ch.an, m.offset); rebuild(); rec.songId = c.id || null;
+    title.hide(); drawTimelineBase(); castCrew(); wakeUI(); return true;
+  }
+  throw new Error(`you need your own copy of "${ch.song.title}" (${fmt(ch.song.duration)}). Add it to your songs, then pick the challenge again. It has to be the same recording`);
+}
+/** The dance just finished, as a file for a friend. */
+function sendChallenge(from, dance) {
+  const song = S.song, print = song.print ||= fingerprint(channels(song.buffer), song.buffer.sampleRate);
+  const text = pack({ from, dancer: $('coach').value, level: S.routine.level, pace: S.routine.pace, mirror: S.mirror, song: { title: song.name, sha: song.sha, starter: song.key.startsWith('starter:') ? song.key.slice(8) : null, duration: song.duration }, an: S.an, timeline: S.routine.timeline, print, ...dance });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' })); a.download = `${cleanName(from) || 'dance'} - ${cleanName(song.name, 60)}`.replace(/[^\p{L}\p{N} _-]/gu, '') + EXT; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); return a.download;
+}
+
 // ---------- front page ----------
 const title = createTitle({
   analyse, home: leaveDance, forget, best: (s) => getBest(s.starter ? 'starter:' + s.starter : s.id, $('level').value), shaOf: sha256Hex, starters: () => manifest.filter(m => !m.truth),
   async play(s, say) {
     audioCtx.resume(); const ask = openAsk; // (called from a click, so the browser lets us start sound)
-    const ok = s.starter ? await loadSample(s.starter, say) : await getAudio(s.id).then(ab => ask === openAsk && loadSong(s.title, ab, s.artist || 'your song', s, say));
-    if (ok) { if (history.state?.view !== 'dance') history.pushState({ view: 'dance' }, ''); if (title.mode === 'play') camPlay.begin(); else play(); } return ok;
+    const ok = s.ch ? await openChallenge(s, say) : s.starter ? await loadSample(s.starter, say) : await getAudio(s.id).then(ab => ask === openAsk && loadSong(s.title, ab, s.artist || 'your song', s, say));
+    if (ok) { if (history.state?.view !== 'dance') history.pushState({ view: 'dance' }, ''); if (s.ch || title.mode === 'play') camPlay.begin(); else play(); } return ok;
   },
 });
 function toTitle() { openAsk++; stop(); camPlay.stop(); S.previewT = null; document.exitFullscreen?.().catch?.(() => {}); title.show(); }
@@ -103,7 +130,9 @@ window.addEventListener('popstate', (e) => { if (e.state?.view === 'dance' && S.
 fetch('music/manifest.json').then(r => r.json()).then(list => { manifest = list; }).catch(() => {}).then(() => boot());
 function rebuild() {
   if (!S.an) return;
-  S.routine = buildRoutine(S.an, S.seed, { source: $('source').value, style: $('style').value, level: $('level').value, phrasing: $('phrasing').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
+  // Play mode sticks to the hand-made moves everyone has, so any scored dance can be sent to a friend
+  const share = title.mode === 'play'; $('source').disabled = share || !!S.challenge;
+  S.routine = S.challenge ? { ...S.challenge.routine } : buildRoutine(S.an, S.seed, { source: share ? 'hand' : $('source').value, style: $('style').value, level: $('level').value, phrasing: $('phrasing').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
   camPlay.restart();
   S.routine.song = { title: S.song.name, sha256: S.song.sha, duration: +S.song.duration.toFixed(2), bpm: S.an.bpm };
   const styleTxt = S.routine.genres.length && S.routine.source !== 'hand' ? ' · style: ' + S.routine.genres.map(g => GENRES[g]).join(' / ') : '';
@@ -120,10 +149,10 @@ $('btnNew').onclick = leaveDance;
 
 // ---------- play with the camera ----------
 const danceOpts = (t) => ({ mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', steps: $('motion').value === 'new', snap: S.snap });
-const camPlay = createCamPlay({ S, songTime: () => songTime(), play: () => play(), stop: () => stop(), rewind: () => { stop(); S.offset = 0; }, fps: () => fps, celebrate: () => { if (stage.full) stage.set.burst(110, ['#ffd54a', '#fff2b0', '#ffae00']); }, leave: () => leaveDance(),
+const camPlay = createCamPlay({ S, songTime: () => songTime(), play: () => play(), stop: () => stop(), rewind: () => { stop(); S.offset = 0; }, fps: () => fps, send: sendChallenge, canSend: () => !missingMoves(S.routine.timeline), challengeDone: (points) => { const r = S.challenge.rec; if (points > (r.result || 0)) { r.result = points; const { ch, ...rec } = r; saveChallenge(rec); } }, celebrate: () => { if (stage.full) stage.set.burst(110, ['#ffd54a', '#fff2b0', '#ffae00']); }, leave: () => leaveDance(),
   poseAt: (t) => sampleRoutine(S.routine, S.an, beatPosition(S.an.beats, t), danceOpts(t)).pose,
   timeOf: (b) => { const B = S.an.beats, i = Math.max(0, Math.min(B.length - 2, Math.floor(b))); return B[i] + (b - i) * (B[i + 1] - B[i]); } });
-window.__cam = camPlay;
+window.__cam = camPlay; window.__send = sendChallenge;
 
 // ---------- transport ----------
 const latency = () => (audioCtx.outputLatency || audioCtx.baseLatency || 0);

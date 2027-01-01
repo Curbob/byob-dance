@@ -2,6 +2,7 @@
 import { Camera } from './camera.js';
 import { coachArms, playerArms, torso, armRatio, clampRatio, reach, scoreMove, liveMatch, findLag, LAG0, MAX_LAG, NEAR, rate, total, shareOut, pointsOf, starsFor, starFill, STAR_AT } from './score.js';
 import { addResult } from './best.js';
+import { cleanName } from './challenge.js';
 import { solve } from './skeleton.js';
 
 const $ = (id) => document.getElementById(id);
@@ -65,11 +66,11 @@ export function createCamPlay(game) {
   const fit = (v, k) => v && v.map(x => x * k), fitted = (S) => S.map(s => ({ t: s.t, arms: { l: fit(s.arms.l, s.ratio / ratio), r: fit(s.arms.r, s.ratio / ratio) } }));
   // called every frame: judge each move once the player has had time to finish it too
   function update(t, ended) {
-    if (phase !== 'dance') return; const tl = game.S.routine.timeline;
+    if (phase !== 'dance') return; const tl = game.S.routine.timeline; rivalScore(t);
     for (; next < tl.length; next++) {
       const e = tl[next], from = game.timeOf(e.beat), to = game.timeOf(e.beat + e.beats); if (!ended && t < to + Math.min(MAX_LAG, (lag ?? 0.6) + NEAR)) break; if (ended && from > t - 0.5) break;
       if (e.seg < 0 || ['idle', 'ready', 'finish'].includes(e.moveId) || !samples.some(s => s.t > from && s.t < to)) continue;
-      const m = { id: e.moveId, mirror: !!e.mirror, gold: !!e.gold, worth: scored().worth.get(next) || 0, from, to: Math.min(to, t) }; lag = findLag(fitted(all.filter(s => s.t > to - 30)), coachAt) ?? lag;
+      const m = { index: next, id: e.moveId, mirror: !!e.mirror, gold: !!e.gold, worth: scored().worth.get(next) || 0, from, to: Math.min(to, t) }; lag = findLag(fitted(all.filter(s => s.t > to - 30)), coachAt) ?? lag;
       m.res = scoreMove(fitted(samples), m.from, m.to, coachAt, lag); results.push(m); samples = samples.filter(s => s.t > to - 0.2);
       if (m.res && m.res.weight > 0.1) {
         const w = rate(m.res.score), el = $('camRate'), star = m.gold && m.res.score >= 0.6; el.textContent = w === 'Miss' ? '' : star ? '★ Star Move!' : w + '!'; el.style.color = star ? COLOR.Perfect : COLOR[w]; pop(el); clearTimeout(rateTimer); rateTimer = setTimeout(() => { el.textContent = ''; }, star ? 1800 : 1100);
@@ -79,19 +80,31 @@ export function createCamPlay(game) {
     }
     if (ended) finish();
   }
+  /** The friend's points so far: each move counts once it has been judged for you too. */
+  function rivalScore(t) {
+    const c = game.S.challenge, el = $('camRival'); el.hidden = !c; if (!c) return; let p = 0; const late = (lag ?? 0.6) + NEAR;
+    for (const [i, v] of c.worth) { const e = c.routine.timeline[i]; if (game.timeOf(e.beat + e.beats) + late <= t) p += v; }
+    el.textContent = `${c.from} ${num(Math.min(p, c.points))}`; el.classList.toggle('ahead', p > points);
+  }
   /** At the end we know the player's delay and arm length best: judge the whole dance again with those. */
   function rejudge() { const S = fitted(all); lag = findLag(S, coachAt) ?? lag; for (const m of results) m.res = scoreMove(S, m.from, m.to, coachAt, lag); }
   function finish() {
     const camera = { fps: +cam.fps.toFixed(1), ms: +cam.ms.toFixed(1), width: cam.video.videoWidth, height: cam.video.videoHeight, engine: cam.engine, gameFps: game.fps() }; cam.stop(); rejudge(); setPhase('result');
     const p = Math.round(Math.max(points, pointsOf(results))), n = starsFor(p); // the final look never takes away points already shown
-    const old = results.length ? addResult(game.S.song.key, game.S.routine.level, p, n) : null, r = total(results), pc = (v) => (v == null ? '–' : Math.round(100 * v) + '%');
+    const ch = game.S.challenge, old = !ch && results.length ? addResult(game.S.song.key, game.S.routine.level, p, n) : null, r = total(results), pc = (v) => (v == null ? '–' : Math.round(100 * v) + '%');
     $('resScore').textContent = r.moves ? num(p) : 'No score'; $('resStars').hidden = !r.moves; $('resStars').setAttribute('aria-label', `${n} out of 5 stars`); starRow($('resStars'), n ? STAR_AT[n - 1] : 0);
-    $('resBest').textContent = !r.moves || !p ? '' : !old ? 'First score for this song' : p > old.points ? `New best! It was ${num(old.points)}` : `Your best is ${num(old.points)}`; $('resBest').classList.toggle('new', !!r.moves && !!old && p > old.points); if (n >= 4) game.celebrate(); $('resSong').textContent = game.S.song.name;
+    $('resBest').textContent = !r.moves || !p ? '' : !old ? 'First score for this song' : p > old.points ? `New best! It was ${num(old.points)}` : `Your best is ${num(old.points)}`; $('resBest').classList.toggle('new', !!r.moves && !!old && p > old.points); if (n >= 4) game.celebrate();
+    if (ch) { // head to head
+      const gap = p - ch.points; $('resBest').textContent = !r.moves ? '' : gap > 0 ? `You beat ${ch.from} by ${num(gap)}!` : gap < 0 ? `${ch.from} wins by ${num(-gap)}` : `A tie with ${ch.from}!`; $('resBest').classList.toggle('new', !!r.moves && gap > 0); if (r.moves) { game.challengeDone(p); if (gap > 0) game.celebrate(); } }
+    $('resSend').hidden = !r.moves || !p || !game.canSend(); $('sendGo').textContent = ch ? `Send yours to ${ch.from}` : 'Challenge a friend'; $('sendSaid').textContent = ''; dance = { samples: fitted(all), lag, moves: results.map(m => ({ index: m.index, points: m.res ? m.res.score * m.worth : 0 })), points: p }; $('resSong').textContent = game.S.song.name;
     const line = []; if (r.moves && n < 5) line.push(`${num(STAR_AT[n] - p)} more points for ${n ? 'the next' : 'your first'} star`); if (r.moves) line.push(Object.entries(r.counts).map(([n, c]) => `${c} ${n}`).join(' · '), `Left arm ${pc(r.r)}, right arm ${pc(r.l)}`);
     if (r.unseen) line.push(`I couldn't see you for ${r.unseen} of the ${r.moves + r.unseen} moves, so they earned nothing`); $('resLines').replaceChildren(...line.map(t => { const p = document.createElement('p'); p.textContent = t; return p; }));
     last = { format: 'byob-camera-test/3', song: game.S.song.name, bpm: game.S.an.bpm, level: game.S.routine.level, pace: game.S.routine.pace, camera, delay: lag, armRatio: +ratio.toFixed(3), points: p, stars: n, total: r, moves: results.map(m => ({ ...m, worth: +m.worth.toFixed(1), from: +m.from.toFixed(2), to: +m.to.toFixed(2) })), columns: ['songTime', "coach's left: elbow x,y, hand x,y", "coach's right", 'armRatio used'], samples: log }; $('resAgain').focus();
   }
-  let last = null;
+  let last = null, dance = null;
+  try { $('sendName').value = cleanName(localStorage.getItem('byob.name')); } catch { /* fine */ }
+  $('resSend').onsubmit = (e) => { e.preventDefault(); const name = cleanName($('sendName').value); if (!name) { $('sendSaid').textContent = 'Type a name first, so they know who to beat.'; $('sendName').focus(); return; }
+    try { localStorage.setItem('byob.name', name); } catch { /* fine */ } try { $('sendSaid').textContent = `Saved "${game.send(name, dance)}" to your downloads. Send it to your friend: they drop it on their song page, or pick it with Add songs.`; } catch (err) { $('sendSaid').textContent = 'Could not make the file: ' + err.message; } };
   async function begin() {
     clearTimeout(timer); reset(); held = 0; torsos = []; scale = 0; lastL = null; $('camHold').style.width = 0; g.clearRect(0, 0, view.width, view.height); setPhase('start'); $('camRetry').hidden = true; say('Starting the camera… your browser may ask for permission.');
     const slow = setTimeout(() => phase === 'start' && cam.stream && say('Loading the body tracker…'), 1200);

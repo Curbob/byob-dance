@@ -1,10 +1,11 @@
 // crew.js — two backup dancers who walk in for each chorus, dance it in unison behind the coach, and walk off again.
+import * as THREE from 'three';
 import { VrmDancer, AVATARS } from './avatar.js';
 import { sampleRoutine } from './choreo.js';
 import { lerpPose } from './skeleton.js';
 
 const SPOTS = [{ x: -1.3, z: -0.95, late: 0.03 }, { x: 1.3, z: -0.95, late: 0.05 }]; // a hair behind the coach, like real people
-const STRIDE = 0.5;
+const STRIDE = 0.5, $tag = document.getElementById('rivalTag');
 const ease = (u) => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
 const mix = (a, b, u) => a + (b - a) * u;
 const turn = (a, b, u) => a + ((((b - a) % 360) + 540) % 360 - 180) * u;
@@ -70,13 +71,30 @@ export class Crew {
     // build their shaders now, not on the first chorus. (Not compileAsync: it polls materials that a coach change may dispose.)
     made.forEach(v => { v.visible = true; }); this.stage.renderer.compile(this.stage.scene, this.stage.camera); made.forEach(v => { v.visible = false; });
   }
+  /** A challenger on stage instead of the crew. r: { key, arms(t), name } or null to go back to the crew. */
+  async setRival(r, coachKey) {
+    this.rivalAsk = (this.rivalAsk || 0) + 1; const ask = this.rivalAsk; this.rival = null; this.rivalBody?.dispose(); this.rivalBody = null; $tag.hidden = true; if (!r) return;
+    const all = Object.keys(AVATARS).filter(k => AVATARS[k].group === 'dancer'), key = r.key === coachKey ? all.find(k => k !== coachKey) : r.key; this.rival = r; $tag.textContent = r.name; this.hide(); // never the coach's twin
+    const v = new VrmDancer(this.stage.scene, this.stage.camera); v.noTrails = true; v.visible = false;
+    try { await v.load(AVATARS[key].file); v.applyNeonLook(); v.dim(0.8); } catch (e) { console.warn('challenger unavailable', e); v.dispose(); return; }
+    if (ask !== this.rivalAsk) return v.dispose(); this.rivalBody = v; this.fresh = true;
+  }
+  updateRival(show, color, dt) {
+    const v = this.rivalBody, cam = this.stage.camera; for (const m of this.members) m.visible = false;
+    if (!v || !show || cam.aspect <= 1) { if (v) v.visible = false; $tag.hidden = true; this.present *= 0.9; return []; }
+    const pose = shifted(sampleRoutine(show.routine, show.an, show.b, show.opts).pose, -1.2, -0.55); pose.arms = this.rival.arms(show.opts.tSec);
+    v.visible = true; v.update(pose, color, dt); if (this.fresh) { v.vrm.springBoneManager?.reset?.(); this.fresh = false; } this.present += (1 - this.present) * (1 - Math.exp(-dt * 2.2)); this.lastPose = [pose];
+    const h = v.bone('head')?.getWorldPosition(new THREE.Vector3()); if (h) { h.y += 0.36; h.project(cam); $tag.hidden = false; $tag.style.transform = `translate(-50%, -100%) translate(${((h.x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - h.y) / 2 * innerHeight).toFixed(1)}px)`; }
+    const F = pose.feet; return F ? ['l', 'r'].map(s => [F[s].x, F[s].lift + Math.max(0, pose.jump || 0), F[s].z + 0.05]) : [];
+  }
   /** x just outside the picture at the crew's depth, and how many beats the walk takes. */
   wings() {
     const c = this.stage.camera, tan = Math.tan(c.fov * Math.PI / 360), dist = Math.max(1.43 / tan, 1.12 / (tan * c.aspect)), away = tan * c.aspect * (dist + 0.95) + 1; // room to spare for when the controls are showing
     return { away, n: Math.max(4, Math.min(8, Math.ceil((away - 1.3) / STRIDE / 2) * 2)) };
   }
   /** show: { routine, an, b, opts }. Returns the floor-shadow positions of whoever is on stage. */
-  update(show, color, dt) {
+  update(show, color, dt, full = true) {
+    if (this.rival) return this.updateRival(show, color, dt); if (!full) show = null;
     const feet = [], ready = this.on && show && this.members.length === 2 && this.stage.camera.aspect > 1.2;
     if (!ready) { this.hide(); return feet; }
     // the walk is measured once per song and window shape, so it doesn't change under someone's feet

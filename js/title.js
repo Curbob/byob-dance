@@ -1,5 +1,6 @@
 // title.js — the front page: add songs, pick one, pick a dancer and a level. Talks to the game only through `game`.
-import { listSongs, addSong, updateSong, removeSong, readTags, fromFileName } from './library.js';
+import { unpack, EXT, MAX_BYTES } from './challenge.js';
+import { listChallenges, saveChallenge, removeChallenge, listSongs, addSong, updateSong, removeSong, readTags, fromFileName } from './library.js';
 
 const $ = (id) => document.getElementById(id);
 const AUDIO = /\.(mp3|m4a|aac|flac|ogg|oga|opus|wav|webm|mp4)$/i, MAX_MB = 250, MAX_MIN = 20, MIN_S = 20;
@@ -8,13 +9,21 @@ const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) 
 
 /** game: { analyse(ab, onStatus) -> {sha, duration, an}, play(song), starters: [{file,title,credit,bpm}], palette, shaOf(ab), busy() } */
 export function createTitle(game) {
-  let songs = [], openId = null, queue = Promise.resolve(), waiting = 0;
+  let duels = [], songs = [], openId = null, queue = Promise.resolve(), waiting = 0;
   const root = $('start'), list = $('songs'), note = $('status');
   const say = (t, bad) => { note.textContent = t; note.classList.toggle('bad', !!bad); };
 
   // ---- adding songs
   async function importFiles(files) {
-    files = [...files]; const good = files.filter(f => f.type.startsWith('audio/') || AUDIO.test(f.name)); const problems = files.filter(f => !good.includes(f)).map(f => `${f.name}: not an audio file`);
+    files = [...files]; const sent = files.filter(f => f.name.toLowerCase().endsWith(EXT)); files = files.filter(f => !sent.includes(f)); const told = [];
+    for (const f of sent) {
+      try {
+        if (f.size > MAX_BYTES) throw new Error('This file is too big to be a BYOB Dance challenge.'); const text = await f.text(), ch = unpack(text), id = await game.shaOf(new TextEncoder().encode(text)); let d = duels.find(x => x.id === id);
+        if (!d) { const rec = { id, text, added: Date.now() }, kept = await saveChallenge(rec); duels.unshift(d = { ...rec, ch }); if (!kept) told.push("This browser wouldn't save it, so it's only here until you close the page."); } told.push(`${ch.from} challenges you to ${ch.song.title}.`);
+      } catch (e) { told.push(`${f.name}: ${e.message}`); }
+    }
+    if (sent.length) { say(told.join(' ')); draw(); if (!files.length) return; }
+    const good = files.filter(f => f.type.startsWith('audio/') || AUDIO.test(f.name)); const problems = files.filter(f => !good.includes(f)).map(f => `${f.name}: not an audio file`);
     waiting += good.length; let added = 0, known = 0, temp = 0, last = null;
     for (const f of good) await (queue = queue.then(async () => {
       try {
@@ -58,6 +67,13 @@ export function createTitle(game) {
     }
     return li;
   }
+  function duelRow(d) {
+    const c = d.ch, li = el('li', 'song duel'), go = el('button', 'go'), nm = el('span', 'nm'), rm = el('button', 'act', 'Remove'); go.type = rm.type = 'button'; li.dataset.id = d.id;
+    nm.append(el('b', '', `${c.from}: ${c.song.title}`), el('small', '', `${c.routine.level[0].toUpperCase() + c.routine.level.slice(1)} · ${d.result ? (d.result > c.points ? 'You won' : d.result < c.points ? 'Not beaten yet' : 'Tied') + ', your best ' + d.result.toLocaleString('en-US') : 'Not danced yet'}`));
+    const best = el('span', 'best'); best.append(el('i', '', '★'.repeat(c.stars)), el('i', 'off', '★'.repeat(5 - c.stars)), el('small', '', c.points.toLocaleString('en-US') + ' to beat')); go.append(nm, best, shape(c.an), el('span', 'num', fmt(c.song.duration)), el('span', 'num', Math.round(c.an.bpm) + ' BPM')); go.onclick = () => choose(d, li);
+    rm.setAttribute('aria-label', `Remove ${c.from}'s challenge`); let arm = 0; rm.onclick = async () => { if (!arm) { rm.textContent = 'Really?'; rm.classList.add('arm'); arm = setTimeout(() => { arm = 0; rm.textContent = 'Remove'; rm.classList.remove('arm'); }, 3000); return; } clearTimeout(arm); try { await removeChallenge(d.id); duels = duels.filter(x => x !== d); draw(); say('Challenge removed.'); } catch (e) { say('Could not remove it: ' + e.message, true); } };
+    li.append(go, rm); return li;
+  }
   function edit(s, li) {
     const f = el('form', 'edit'), t = el('input'), a = el('input'), ok = el('button', 'act', 'Save'), no = el('button', 'act', 'Cancel'); t.value = s.title; a.value = s.artist; t.maxLength = a.maxLength = 200; t.setAttribute('aria-label', 'Title'); a.setAttribute('aria-label', 'Artist'); a.placeholder = 'Artist'; no.type = 'button';
     f.append(t, a, ok, no); no.onclick = draw; f.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); draw(); } };
@@ -68,14 +84,15 @@ export function createTitle(game) {
     const q = $('find').value.trim().toLowerCase(), by = $('sort').value, hit = (s) => !q || (s.title + ' ' + s.artist).toLowerCase().includes(q);
     const cmp = { recent: (a, b) => Math.max(b.played, b.added) - Math.max(a.played, a.added), title: (a, b) => a.title.localeCompare(b.title), artist: (a, b) => (a.artist || '~').localeCompare(b.artist || '~') || a.title.localeCompare(b.title), bpm: (a, b) => a.bpm - b.bpm }[by];
     const mine = songs.filter(hit).sort(cmp); list.replaceChildren(...mine.map(s => row(s, true)));
+    $('duelHead').hidden = !duels.length; $('duels').replaceChildren(...duels.map(duelRow));
     $('tools').hidden = songs.length < 2; $('none').hidden = songs.length > 0; $('nohit').hidden = !songs.length || mine.length > 0; $('kept').hidden = !songs.length;
     $('starters').replaceChildren(...game.starters().map(m => row({ id: m.file, title: m.title, artist: m.credit.replace(/ \(.*$/, ''), bpm: m.bpm, starter: m.file }, false)));
   }
   $('find').oninput = draw; $('sort').onchange = draw;
 
   async function choose(s, li) {
-    root.querySelectorAll('.opening').forEach(x => x.classList.remove('opening')); li.classList.add('opening'); openId = s.id; say(`Opening ${s.title}…`);
-    try { const ok = await game.play(s, (t) => openId === s.id && say(t)); if (!ok) return; say(''); if (!s.starter) { s.played = Date.now(); s.plays = (s.plays || 0) + 1; updateSong(s.id, { played: s.played, plays: s.plays }).catch(() => {}); } }
+    root.querySelectorAll('.opening').forEach(x => x.classList.remove('opening')); li.classList.add('opening'); openId = s.id; if (s.ch) s.title = `${s.ch.from}'s challenge`; say(`Opening ${s.title}…`);
+    try { const ok = await game.play(s, (t) => openId === s.id && say(t)); if (!ok) return; say(''); if (!s.starter && !s.ch) { s.played = Date.now(); s.plays = (s.plays || 0) + 1; updateSong(s.id, { played: s.played, plays: s.plays }).catch(() => {}); } }
     catch (e) { say(`Could not open ${s.title}: ${e.message}`, true); } finally { li.classList.remove('opening'); }
   }
 
@@ -92,5 +109,5 @@ export function createTitle(game) {
   const isOpen = () => !root.classList.contains('hidden');
   function show() { root.classList.remove('hidden'); document.body.classList.add('titling'); paints.forEach(f => f()); draw(); }
   function hide() { root.classList.add('hidden'); document.body.classList.remove('titling'); }
-  return { show, hide, isOpen, say, get mode() { return mode; }, async start() { songs = await listSongs(); paints.push(choices('pickCoach', $('coach'), v => v !== 'file'), choices('pickLevel', $('level'), () => true)); $('level').addEventListener('change', () => isOpen() && draw()); draw(); } };
+  return { show, hide, isOpen, say, get mode() { return mode; }, async start() { songs = await listSongs(); duels = (await listChallenges()).flatMap(d => { try { return [{ ...d, ch: unpack(d.text) }]; } catch (e) { console.warn('stored challenge skipped', e); return []; } }); paints.push(choices('pickCoach', $('coach'), v => v !== 'file'), choices('pickLevel', $('level'), () => true)); $('level').addEventListener('change', () => isOpen() && draw()); draw(); } };
 }

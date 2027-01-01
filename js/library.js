@@ -1,15 +1,15 @@
 // library.js — the player's own songs, kept in this browser (IndexedDB). Nothing is uploaded.
 // 'songs' holds what the list shows (title, length, tempo, sections, analysis); 'audio' holds the files themselves, so
 // opening the list never reads megabytes of music.
-const DB = 'byob-dance', VERSION = 1;
-let dbp = null; const memory = { songs: new Map(), audio: new Map() }; // fallback when the browser won't store (private window, disk full)
+const DB = 'byob-dance', VERSION = 2;
+let dbp = null; const memory = { songs: new Map(), audio: new Map(), challenges: new Map() }; // fallback when the browser won't store (private window, disk full)
 export let volatile = false; // true once anything had to go to memory only
 
 const done = (rq) => new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
 function open() {
   return dbp ||= new Promise((res, rej) => {
     const rq = indexedDB.open(DB, VERSION);
-    rq.onupgradeneeded = () => { rq.result.createObjectStore('songs', { keyPath: 'id' }); rq.result.createObjectStore('audio', { keyPath: 'id' }); };
+    rq.onupgradeneeded = () => { for (const s of ['songs', 'audio', 'challenges']) if (!rq.result.objectStoreNames.contains(s)) rq.result.createObjectStore(s, { keyPath: 'id' }); };
     rq.onsuccess = () => { rq.result.onversionchange = () => { rq.result.close(); dbp = null; }; res(rq.result); }; rq.onerror = () => rej(rq.error); rq.onblocked = () => rej(new Error('library is open in another tab'));
   }).catch((e) => { dbp = null; throw e; });
 }
@@ -39,6 +39,13 @@ export async function removeSong(id) {
   memory.songs.delete(id); memory.audio.delete(id);
   await tx(['songs', 'audio'], 'readwrite', t => { t.objectStore('songs').delete(id); t.objectStore('audio').delete(id); }).catch((e) => { if (!volatile) throw e; });
 }
+
+// ---- challenges from friends: { id, text (the file as it came), added, songId, offset, result }
+export async function listChallenges() {
+  let saved = []; try { saved = await tx(['challenges'], 'readonly', t => done(t.objectStore('challenges').getAll())); } catch (e) { console.warn('challenges unavailable', e); } return [...saved, ...memory.challenges.values()].sort((a, b) => b.added - a.added);
+}
+export async function saveChallenge(c) { try { await tx(['challenges'], 'readwrite', t => { t.objectStore('challenges').put(c); }); return true; } catch (e) { console.warn('challenge kept in memory only', e); memory.challenges.set(c.id, c); return false; } }
+export async function removeChallenge(id) { if (memory.challenges.delete(id)) return; await tx(['challenges'], 'readwrite', t => { t.objectStore('challenges').delete(id); }); }
 
 // ---- title and artist from the file's own tags (ID3v2 for MP3, Vorbis comments for FLAC); otherwise the file name
 const clean = (s) => s.replace(/\0+/g, ' / ').replace(/[\u0000-\u001f]/g, '').replace(/( \/ )+$/, '').trim().slice(0, 200);

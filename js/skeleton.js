@@ -1,5 +1,5 @@
 import { HAND_KEYS, HAND_REST } from './hands.js';
-import { ANKLE, legIK, maxHipY, ankleTarget, heelLift } from './steps.js';
+import { ANKLE, legIK, maxHipY, ankleTarget, heelLift, basisQuat } from './steps.js';
 // skeleton.js — semantic pose params -> joint positions (forward kinematics), no three.js dependency.
 // Figure faces +Z (toward camera). Figure's LEFT side is +X (screen right), so the dancer naturally
 // mirrors the player like a dance-game coach.
@@ -93,7 +93,27 @@ export function solve(p, Q = null) {
   const dy = -minY + Math.max(0, p.jump);
   for (const k in J) J[k] = [J[k][0], J[k][1] + dy, J[k][2]];
   if (p.feet) plantFeet(p, J, Q);
+  if (p.arms) placeArms(p, J, Q);
   return J;
+}
+
+/**
+ * Arms from a camera: p.arms = { l: [elbow x, y, hand x, y], r } relative to the shoulder, as seen from the front, in arm
+ * lengths. Depth isn't in there, so bone lengths give how far an arm leaves the picture plane and the routine says which way.
+ */
+function placeArms(p, J, Q) {
+  const B = BONES, ARM = B.upArm + B.foreArm, mul = (a, k) => a.map(v => v * k), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], sub = (a, b) => a.map((v, i) => v - b[i]), unit = (a) => mul(a, 1 / (Math.hypot(...a) || 1)), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  for (const s of ['l', 'r']) {
+    const a = p.arms[s]; if (!a) continue;
+    const sh = J[s + 'Sh'], u0 = sub(J[s + 'El'], sh), f0 = sub(J[s + 'Ha'], J[s + 'El']), way = (z) => Math.max(-1, Math.min(1, (z + 0.03) / 0.1));
+    const aim = (x, y, len, z) => { const r = Math.hypot(x, y); return unit([x, y, r < len ? Math.sqrt(len * len - r * r) * way(z) : 0]); };
+    const u = aim(a[0] * ARM, a[1] * ARM, B.upArm, u0[2]), f = aim((a[2] - a[0]) * ARM, (a[3] - a[1]) * ARM, B.foreArm, f0[2]);
+    J[s + 'El'] = add(sh, mul(u, B.upArm)); J[s + 'Ha'] = add(J[s + 'El'], mul(f, B.foreArm));
+    if (!Q) continue;
+    // elbow hinge: across the plane of the two bones; when the arm is straight, lean on the routine's own hinge
+    const ref = qRot(Q[s + 'UA'], [0, 0, 1]), bend = add(sub(f, mul(u, dot(f, u))), mul(sub(ref, mul(u, dot(ref, u))), 0.2)), x = unit(cross(mul(u, -1), unit(bend)));
+    Q[s + 'UA'] = basisQuat(x, mul(u, -1), cross(x, mul(u, -1))); const fx = unit(sub(x, mul(f, dot(x, f)))); Q[s + 'LA'] = basisQuat(fx, mul(f, -1), cross(fx, mul(f, -1)));
+  }
 }
 
 /** Smooth minimum: the hips sink gently as a leg runs out of length. */
