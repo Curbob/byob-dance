@@ -109,7 +109,7 @@ export function planSteps(raw, spans, nBeats) {
     if (sp.mocap) {
       const t = { l: want(sp.beat, 'l'), r: want(sp.beat, 'r') };
       stepTo(sp.beat, t); // gets there on the first beat, then the clip takes over
-      const end = next ? sp.end - Math.min(0.75, (sp.end - sp.beat) / 4) : sp.end; // leave time to step into the next move
+      const end = next ? sp.end - Math.min(1, (sp.end - sp.beat) / 4) : sp.end; // leave time to step into the next move
       if (end > at) clip(at, end);
     } else for (const b of sp.keys) stepTo(b, { l: want(b, 'l'), r: want(b, 'r') });
   });

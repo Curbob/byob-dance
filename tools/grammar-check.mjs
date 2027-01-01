@@ -22,7 +22,8 @@ for (const source of ['hand', 'mix', 'mocap']) {
   const body = (si) => bySeg(si).slice(0, -1).map(e => e.moveId + e.mirror).join();
   ok(ch.every(i => body(i) === body(ch[0])), 'choruses identical except exit bar');
   const c0 = bySeg(ch[0]);
-  ok(c0[0].beats === 2 && c0[0].moveId === c0[1].moveId, `chorus opens with 2-beat hook repeated (${MOVE_BY_ID[c0[0].moveId].name})`);
+  const st = c0.filter(e => e.start); ok(st.length === 4 && st[0].combo === st[1].combo && st[0].combo === st[3].combo && st[0].combo !== st[2].combo, `chorus opens and closes on its hook combo (${st[0].comboName})`);
+  ok(tl.filter(e => e.start).every(e => { const at = segments[e.seg].startBar * 4; return (e.beat - at) % 4 === 0; }), 'combos start on a downbeat');
   const gold = tl.filter(e => e.gold);
   ok(gold.length >= 2 && gold.length <= 4 && new Set(gold.map(g => g.moveId)).size === 1, `${gold.length} star moves, all '${MOVE_BY_ID[r.gold].name}', on chorus exits`);
   ok(gold.every(g => segments[g.seg].role === 'chorus' && bySeg(g.seg).slice(-1)[0] === g), 'gold sits on the last bar of a chorus');
@@ -33,7 +34,7 @@ for (const source of ['hand', 'mix', 'mocap']) {
   segments.forEach((s, si) => { if (s.role === 'bridge') return; const big = new Set(bySeg(si).filter(e => ['jump', 'turn'].includes(domOf(MOVE_BY_ID[e.moveId]))).map(e => e.moveId)); if (big.size > 1) capOK = false; });
   ok(capOK, 'max 1 distinct jump/turn move per non-bridge section');
   const pairs = []; for (let i = 1; i < tl.length; i++) if (tl[i].moveId === tl[i - 1].moveId && tl[i].beats === 4) pairs.push(tl[i].mirror !== tl[i - 1].mirror);
-  ok(pairs.filter(Boolean).length <= pairs.length * 0.6, `mirrored pairs ${pairs.filter(Boolean).length}/${pairs.length} (≤ ~half)`);
+  if (r.phrasing === 'single') ok(pairs.filter(Boolean).length <= pairs.length * 0.6, `mirrored pairs ${pairs.filter(Boolean).length}/${pairs.length} (≤ ~half)`);
   ok(tl[0].moveId === 'ready' || segments[0].role !== 'intro', 'intro starts on a held ready pose');
   // returning verse differs by exactly one move
   const vs = segments.map((s, i) => s.role === 'verse' ? i : -1).filter(i => i >= 0);

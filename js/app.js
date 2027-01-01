@@ -106,14 +106,14 @@ fetch('music/manifest.json').then(r => r.json()).then(list => {
 $('sample').addEventListener('change', async (e) => { if (!e.target.value) return; await audioCtx.resume(); try { await loadSample(e.target.value); } catch (err) { status('Sample failed: ' + err.message); } });
 function rebuild() {
   if (!S.an) return;
-  S.routine = buildRoutine(S.an, S.seed, { source: $('source').value, style: $('style').value, level: $('level').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
+  S.routine = buildRoutine(S.an, S.seed, { source: $('source').value, style: $('style').value, level: $('level').value, phrasing: $('phrasing').value, combos: new URLSearchParams(location.search).get('combos') === '1' });
   S.routine.song = { title: S.song.name, sha256: S.song.sha, duration: +S.song.duration.toFixed(2), bpm: S.an.bpm };
   const styleTxt = S.routine.genres.length && S.routine.source !== 'hand' ? ' · style: ' + S.routine.genres.map(g => GENRES[g]).join(' / ') : '';
   $('songTitle').textContent = S.song.name; $('songSub').textContent = `${S.an.bpm.toFixed(1)} BPM · ${S.an.segments.length} sections · ${LEVELS[S.routine.level].label}${styleTxt} · ${S.song.sub}`;
   cueEls.forEach(c => c.key = ''); updateDebug();
 }
 for (const [code, nm] of Object.entries(GENRES)) { const o = document.createElement('option'); o.value = code; o.textContent = nm; $('style').appendChild(o); }
-$('source').onchange = rebuild; $('style').onchange = rebuild; $('level').onchange = rebuild;
+$('source').onchange = rebuild; $('style').onchange = rebuild; $('level').onchange = rebuild; $('phrasing').onchange = rebuild;
 $('btnNew').onclick = () => { stop(); $('start').classList.remove('hidden'); $('sample').value = ''; $('file').value = ''; };
 
 // ---------- transport ----------
@@ -181,6 +181,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'c') $('btnClick').click();
   else if (e.key === 'm') $('btnMirror').click();
   else if (e.key === 'n') { const m = $('motion'); m.selectedIndex = (m.selectedIndex + 1) % m.options.length; showBanner(m.selectedOptions[0].text, '#ffffff'); }
+  else if (e.key === 'r' && !e.metaKey && !e.ctrlKey) { const m = $('phrasing'); m.selectedIndex = 1 - m.selectedIndex; rebuild(); showBanner(m.selectedOptions[0].text, '#ffffff'); }
   else if (e.key === 'd') $('btnDebug').click();
   else if (e.key === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 });
@@ -254,6 +255,19 @@ function drawCues(b, s) {
   cueNow.textContent = m ? (cur.gold ? '★ STAR MOVE — ' : '') + m.cue : '';
   cueNow.classList.toggle('gold', !!(cur && cur.gold));
 }
+// combo name, 1-8 count and what's coming: "again", "other side" or the next combo
+const comboEl = $('combo'), countEls = [...$('counts').children];
+function drawCombo(b, s) {
+  const tl = S.routine.timeline; let i = s.idx; while (i > 0 && tl[i]?.combo && !tl[i].start) i--;
+  const c = tl[i]; comboEl.style.display = c?.combo && s.entry?.combo ? '' : 'none'; if (!c?.combo) return;
+  let n = s.idx + 1; while (n < tl.length && tl[n].combo && !tl[n].start) n++;
+  const next = tl[n], count = Math.floor(b - c.beat + 1e-6);
+  $('comboName').textContent = c.comboName;
+  const prev = tl.slice(0, i).reverse().find(e => e.start);
+  $('comboNote').textContent = count >= 4 && next?.combo ? (next.combo !== c.combo ? 'next: ' + next.comboName : next.mirror !== c.mirror ? 'next: other side' : 'next: same again')
+    : prev?.combo === c.combo ? (prev.mirror !== c.mirror ? 'other side' : 'again') : '';
+  countEls.forEach((el, k) => el.classList.toggle('hit', k === count % 8));
+}
 function fmt(t) { t = Math.max(0, t); return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`; }
 
 let bannerTimer = 0;
@@ -281,7 +295,7 @@ function frame() {
     $('section').textContent = seg ? `${ROLE_NAME[seg.role] || seg.role} · ${seg.label}` : 'intro';
     if (seg && (S.playing || S.previewT != null)) showBanner(ROLE_NAME[seg.role] || seg.label, color);
   }
-  drawCues(b, s);
+  drawCues(b, s); drawCombo(b, s);
   $('time').textContent = `${fmt(t)} / ${fmt(S.song.duration)}`;
   drawTimeline(Math.max(0, t));
 }
@@ -309,6 +323,7 @@ async function boot() {
   if (q.get('snap')) { S.snap = +q.get('snap'); $('snap').value = S.snap; }
   if (q.get('source')) $('source').value = q.get('source');
   if (q.get('style')) $('style').value = q.get('style');
+  if (q.get('phrasing')) $('phrasing').value = q.get('phrasing');
   if (q.get('level')) $('level').value = q.get('level');
   if (q.get('coach')) $('coach').value = q.get('coach'); else if (AVATARS.mh_lena) $('coach').value = 'mh_lena';
   await setCoach($('coach').value);

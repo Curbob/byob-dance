@@ -10,10 +10,7 @@ _data/
 __pycache__/
 # third-party downloads
 tools/makehuman/dl/
-# AIST++-derived motion: private testing only, replaced before release
+# AIST++-derived motion: the AIST Dance DB terms don't allow redistribution, so private testing only
 data/mocap-moves.json
 # AGPL, dev comparison only
 vendor/essentia*
-# optional CC0 avatars (large)
-assets/avatars/*
-!assets/avatars/mh_*.vrm

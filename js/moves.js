@@ -371,10 +371,12 @@ function snapU(u, amt, h) {
   const wait = 0.42 * Math.min(1, h), v = Math.max(0, (u - wait) / (1 - wait));
   return u + (v * v * (3 - 2 * v) - u) * amt;
 }
-/** Sample a move at local beat t (loops). `snap` 0..1 adds hit-and-settle timing to hand-made moves. Cubic Hermite through the keys, so limbs keep momentum between hits. */
-export function sampleMove(move, t, mirror = false, snap = 0) {
+/** The last key pose of a move that is cut off after `beats` (hand-made moves only). */
+export const lastKey = (m, beats) => { let k = 0; for (const [t] of m.full) if (t < Math.min(beats, m.beats) - 1e-6) k = t; return k; };
+/** Sample a move at local beat t (loops). After `holdFrom` it stays on the key pose it has reached. `snap` 0..1 adds hit-and-settle timing to hand-made moves. Cubic Hermite through the keys, so limbs keep momentum between hits. */
+export function sampleMove(move, t, mirror = false, snap = 0, holdFrom = Infinity) {
   if (move.combo) { // layered move: legs/body from the base clip, arms from the donor (donor loops / holds itself)
-    const p = sampleMove(move.combo[0], t, false, snap), a = sampleMove(move.combo[1], t, false, snap);
+    const p = sampleMove(move.combo[0], t, false, snap, holdFrom), a = sampleMove(move.combo[1], t, false, snap, holdFrom);
     for (const k of ARM_KEYS) p[k] = a[k];
     return mirror ? mirrorPose(p) : p;
   }
@@ -385,7 +387,9 @@ export function sampleMove(move, t, mirror = false, snap = 0) {
   if (move.uniformDt) i = Math.min(K - 1, Math.floor(t / move.uniformDt));
   else for (let k = 0; k < K; k++) if (ks[k][0] <= t) i = k;
   const at = (j) => { const w = Math.floor(j / K), r = ((j % K) + K) % K; return [ks[r][0] + w * n, ks[r][1]]; };
-  const [t0, p0] = at(i), [t1, p1] = at(i + 1), [tm, pm] = at(i - 1), [t2, p2] = at(i + 2);
+  const [t0, p0] = at(i), [tm, pm] = at(i - 1); let [t1, p1] = at(i + 1), [t2, p2] = at(i + 2);
+  // the move is about to hand over: settle on this pose instead of starting back towards our own first key
+  if (t0 >= holdFrom - 1e-6) { p1 = p0.jump ? { ...p0, jump: 0 } : p0; p2 = p1; } // (a jump still comes down)
   const h = (t1 - t0) || 1, amt = move.mocap ? 0 : snap * SNAP[move.feel || 'groove'], raw = (t - t0) / h, u = amt ? snapU(raw, amt, h) : raw;
   let p;
   const tension = FEEL[move.feel || 'groove'];

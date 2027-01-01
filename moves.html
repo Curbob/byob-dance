@@ -18,7 +18,7 @@
 <h1>Move library</h1>
 <div class="sub" id="sub">Live loop at 120 BPM + key poses (mocap rows show 8 evenly-spaced frames). 👎 Drop removes a move from every routine in this browser right away (reload the game); Export verdicts to keep them for good.</div>
 <div class="bar">
-  <label>Source <select id="src"><option value="all">All</option><option value="hand">Hand-made</option><option value="mocap">Mocap</option></select></label>
+  <label>Source <select id="src"><option value="all">All moves</option><option value="combo">8-count combos</option><option value="hand">Hand-made</option><option value="mocap">Mocap</option></select></label>
   <label>Genre <select id="genre"><option value="">Any</option></select></label>
   <label>Energy <select id="energy"><option value="">Any</option><option>1</option><option>2</option><option>3</option></select></label>
   <label>Focus <select id="dom"><option value="">Any</option><option>groove</option><option>arms</option><option>footwork</option><option>jump</option><option>turn</option></select></label>
@@ -32,6 +32,8 @@
 <script type="module">
 import { MOVES, tooBusy, sampleMove, loadMocap, MOCAP_INFO } from './js/moves.js';
 import { drawPictogram } from './js/skeleton.js';
+import { COMBOS, setSides } from './js/combos.js';
+import { sampleRoutine } from './js/choreo.js';
 import { loadCuration, verdictOf, setVerdict, verdicts, exportCuration } from './js/curation.js';
 const $ = (id) => document.getElementById(id);
 await loadCuration();
@@ -44,14 +46,23 @@ const params = new URLSearchParams(location.search);
 if (params.get('src')) $('src').value = params.get('src');
 if (params.get('genre')) $('genre').value = params.get('genre');
 
+// a combo row plays the real thing: the combo, then the combo again on its other side, through the game's own motion
+const comboAn = { bpm: 120, beats: Array.from({ length: 48 }, (_, i) => i * 0.5), segments: [{ energy: 0.7, role: 'verse', label: 'A' }] };
+const comboMoves = COMBOS.map(c => {
+  setSides(c); const timeline = []; let beat = 0;
+  for (const flip of [false, c.flip, false, c.flip]) c.parts.forEach(([id, beats], i) => { timeline.push({ beat, beats, moveId: id, mirror: c.sides[i] !== flip, seg: 0 }); beat += beats; });
+  const ms = c.parts.map(p => MOVES.find(m => m.id === p[0])), routine = { timeline };
+  return { id: c.id, name: c.name, combo8: true, beats: 8, energy: Math.max(...ms.map(m => m.energy)), difficulty: Math.max(...ms.map(m => m.difficulty)), cue: ms.map((m, i) => m.name + ' ×' + c.parts[i][1]).join(' → '),
+    busy8: ms.some(m => tooBusy(m, 'normal')), full: Array.from({ length: 8 }, (_, t) => [t, null]), at: (b) => sampleRoutine(routine, comboAn, b, { tSec: b / 2 }).pose };
+});
 let live = []; const io = new IntersectionObserver(es => es.forEach(e => e.target._vis = e.isIntersecting));
 function render() {
   const src = $('src').value, g = $('genre').value, en = $('energy').value, dom = $('dom').value, q = $('q').value.toLowerCase();
-  const list = MOVES.filter(m => (src === 'all' || (src === 'mocap') === !!m.mocap) && (!g || m.genreName === g) && (!en || m.energy == en)
+  const list = (src === 'combo' ? comboMoves : MOVES).filter(m => (src === 'all' || src === 'combo' || (src === 'mocap') === !!m.mocap) && (!g || m.genreName === g) && (!en || m.energy == en)
     && (!dom || m.tags?.dom === dom) && (!q || (m.name + m.id).toLowerCase().includes(q))
     && (!$('verd').value || ($('verd').value === 'none' ? !verdictOf(m.id) : verdictOf(m.id) === $('verd').value)));
   tally();
-  $('count').textContent = `${list.length} moves`;
+  $('count').textContent = `${list.length} ${src === 'combo' ? 'combos' : 'moves'}`;
   const box = $('list'); box.innerHTML = ''; live = []; io.disconnect();
   for (const m of list.slice(0, 400)) {
     const row = document.createElement('div'); row.className = 'row' + (verdictOf(m.id) === 'drop' ? ' dropped' : '');
@@ -62,14 +73,14 @@ function render() {
       vb.appendChild(b);
     }
     const tags = m.mocap ? `<br><span class="tag">${m.style}</span><span class="tag">${m.srcBpm} bpm src</span><span class="tag">${m.tags.speed} m/s</span><span class="tag">fit ${m.fitErrCm} cm</span>` : '';
-    row.innerHTML = `<div class="meta"><b>${m.name}</b><span>${m.beats} beats · energy ${m.energy} · difficulty ${(+m.difficulty).toFixed(1)}${m.tags ? ' · ' + m.tags.dom : ''}</span><br><span>${m.cue}</span>${m.energy > 0 && !m.pose && verdictOf(m.id) !== 'keep' ? (tooBusy(m, 'hard') ? '<br><span class="tag" style="background:#8a2233">out: too busy</span>' : tooBusy(m) ? '<br><span class="tag" style="background:#7a5a1f">Hard only</span>' : '') : ''}${tags}</div>`;
+    row.innerHTML = `<div class="meta"><b>${m.name}</b><span>${m.beats} beats · energy ${m.energy} · difficulty ${(+m.difficulty).toFixed(1)}${m.tags ? ' · ' + m.tags.dom : ''}</span><br><span>${m.cue}</span>${m.combo8 ? (m.busy8 ? '<br><span class="tag" style="background:#7a5a1f">Hard only</span>' : '') : m.energy > 0 && !m.pose && verdictOf(m.id) !== 'keep' ? (tooBusy(m, 'hard') ? '<br><span class="tag" style="background:#8a2233">out: too busy</span>' : tooBusy(m) ? '<br><span class="tag" style="background:#7a5a1f">Hard only</span>' : '') : ''}${tags}</div>`;
     row.appendChild(vb);
     const c = document.createElement('canvas'); c.width = 110; c.height = 130; c.className = 'live'; row.appendChild(c); live.push([m, c]); io.observe(c);
     const frames = m.mocap ? Array.from({ length: 8 }, (_, i) => m.full[Math.floor(i * m.full.length / 8)]) : m.full;
-    for (const [t, p] of frames) {
+    for (const [t, p0] of frames) { const p = p0 || m.at(16.05 + t);
       const w = document.createElement('div'); const k = document.createElement('canvas'); k.width = 70; k.height = 90;
       drawPictogram(k.getContext('2d'), p, 70, 90, '#ffd0f0');
-      w.appendChild(k); const lab = document.createElement('div'); lab.className = 't'; lab.textContent = 'beat ' + (+t).toFixed(2); w.appendChild(lab); row.appendChild(w);
+      w.appendChild(k); const lab = document.createElement('div'); lab.className = 't'; lab.textContent = m.combo8 ? 'count ' + (t + 1) : 'beat ' + (+t).toFixed(2); w.appendChild(lab); row.appendChild(w);
     }
     box.appendChild(row);
   }
@@ -79,7 +90,7 @@ render();
 const t0 = performance.now();
 (function loop() {
   const b = (performance.now() - t0) / 500;
-  for (const [m, c] of live) if (c._vis !== false) drawPictogram(c.getContext('2d'), sampleMove(m, b % m.beats, false, 0.7), 110, 130, '#ff66cc');
+  for (const [m, c] of live) if (c._vis !== false) drawPictogram(c.getContext('2d'), m.at ? m.at(8 + b % 16) : sampleMove(m, b % m.beats, false, 0.7), 110, 130, '#ff66cc');
   requestAnimationFrame(loop);
 })();
 window.__ready = true;

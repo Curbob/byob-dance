@@ -26,6 +26,10 @@
   .cue canvas { width: 96px; height: 112px; display: block; background: #0007; border-radius: 12px; }
   .cue .nm { font-weight: 800; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -14px; text-shadow: 0 1px 3px #000; }
   .cue.gold canvas { background: #3a2a00cc; box-shadow: 0 0 16px #ffc93c; } .cue.gold .nm { color: #ffd54a; }
+  #combo { position: fixed; right: 18px; bottom: 338px; width: 370px; padding-left: 12px; pointer-events: none; text-shadow: 0 2px 8px #000a; }
+  #comboName { font-size: 18px; font-weight: 800; } #comboNote { font-size: 12px; opacity: 0.85; margin-left: 8px; font-weight: 600; }
+  #counts { display: flex; gap: 6px; margin-top: 5px; } #counts i { width: 24px; height: 24px; border-radius: 50%; background: #ffffff1f; font: 700 12px/24px system-ui; text-align: center; color: #fffa; }
+  #counts i.hit { background: var(--accent); color: #1a0b2e; } #counts i:nth-child(5) { margin-left: 8px; }
   #countdown { font-size: 28px; font-weight: 900; color: var(--accent); }
 
   #bottom { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 18px 14px; background: linear-gradient(transparent, #000a 40%); }
@@ -63,6 +67,7 @@
   <div id="section">ready</div>
 </div>
 <div id="banner"></div>
+<div id="combo"><span id="comboName"></span><span id="comboNote"></span><div id="counts"><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i>6</i><i>7</i><i>8</i></div></div>
 <div id="cues"></div>
 <pre id="debug"></pre>
 
@@ -79,6 +84,7 @@
     <label class="small">Groove <input id="groove" type="range" min="0" max="1.5" step="0.05" value="1"></label>
     <label class="small" title="Shift visuals vs audio. Positive = dancer later. Bluetooth headphones need +150–250 ms.">A/V offset <input id="offset" type="range" min="-300" max="300" step="5" value="0"> <span id="offsetVal">0 ms</span></label>
     <label class="small">Level <select id="level"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
+    <label class="small" title="8-count combos: moves that flow into each other, learned and repeated as a set (R)">Routine <select id="phrasing"><option value="combo">8-count combos</option><option value="single">Single moves (before)</option></select></label>
     <label class="small">Moves <select id="source"><option value="mix">Mocap + hand-made</option><option value="mocap">Mocap only</option><option value="hand">Hand-made only</option></select></label>
     <label class="small" hidden>Style <select id="style"><option value="auto">Auto (all styles, arm-led)</option></select></label>
     <label class="small">Coach <select id="coach"></select></label>
@@ -112,7 +118,7 @@
       </select>
     </div>
     <div id="status"></div>
-    <div class="privacy">🔒 Your audio file never leaves this browser — no upload. Keys: <kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> seek · <kbd>C</kbd> click · <kbd>M</kbd> mirror · <kbd>N</kbd> new/old motion · <kbd>F</kbd> fullscreen · <kbd>D</kbd> debug</div>
+    <div class="privacy">🔒 Your audio file never leaves this browser — no upload. Keys: <kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> seek · <kbd>C</kbd> click · <kbd>M</kbd> mirror · <kbd>N</kbd> new/old motion · <kbd>R</kbd> combos/single moves · <kbd>F</kbd> fullscreen · <kbd>D</kbd> debug</div>
   </div>
 </div>
 

@@ -21,6 +21,7 @@ Open http://127.0.0.1:8742/ for the game or http://127.0.0.1:8742/moves.html for
 |---|---|
 | `js/analysis-core.js` | tempo, beats, bars, sections and energy (plain JS, in a Web Worker) |
 | `js/moves.js`, `js/moves-extra.js` | hand-made moves as key poses on beats |
+| `js/combos.js` | 8-count combos, and the score for how well one move leads into the next |
 | `js/hands.js` | hand shapes and palm directions |
 | `js/choreo.js` | builds the routine from the song's structure, then samples it smoothly |
 | `js/steps.js` | footwork: which foot is planted, which one steps, and the leg bending to match |
@@ -29,24 +30,25 @@ Open http://127.0.0.1:8742/ for the game or http://127.0.0.1:8742/moves.html for
 | `tools/` | checks and build scripts |
 
 Motion controls: **Snap** sets how sharply the coach hits each pose. **Motion** (`N` key) switches between the current
-motion and two earlier versions, for comparison.
+motion and two earlier versions, for comparison. **Routine** (`R` key) switches between 8-count combos and the earlier
+one-move-at-a-time routines. In the move library, set Source to "8-count combos" to watch each one and keep or drop it.
 
 ## What you get from a download
 
-The whole game: song analysis, routines, all four coaches, the sample songs and the hand-made moves. Two things the
-author uses locally are left out because of their licence or size: a set of motion-capture test moves and some extra
-anime avatars. The game notices they're missing and carries on without them. You can load your own `.vrm` avatar.
+The whole game: song analysis, routines, every avatar, the sample songs, and all the hand-made moves and combos. One
+thing the author uses locally is left out because its licence doesn't allow sharing it: a set of motion-capture test
+moves (AIST Dance DB). The game notices it's missing and uses the hand-made moves. You can load your own `.vrm` avatar.
 
 ## Checks
 
-`node tools/timing-check.mjs` (moves land on the beat) and `node tools/steps-check.mjs` (planted feet don't slide) work
-from a plain download. The others need the motion-capture file.
+`node tools/timing-check.mjs` (moves land on the beat), `node tools/steps-check.mjs` (planted feet don't slide) and
+`node tools/combo-check.mjs` (moves lead into each other) work from a plain download. The others need the motion-capture file.
 
 The browser-based checks need `cd _npm && npm install` and Google Chrome.
 
 Songs should be 4/4 with a steady tempo. Bluetooth speakers add delay: use the A/V offset slider.
 
-See [CREDITS.md](CREDITS.md) for music, avatar and library licences.
+Development notes are in [docs/](docs/). See [CREDITS.md](CREDITS.md) for music, avatar and library licences.
 
 ## Licence
 
