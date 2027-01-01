@@ -125,7 +125,7 @@ export class VrmDancer {
     }
     vrm.springBoneManager?.reset?.();
     this.setupKeepOut(vrm);
-    this.ready = true; this.lastRoot = null; this.jd = false; this.glowMat = null;
+    this.ready = true; this.lastRoot = null; this.neon = false; this.glowMat = null;
     return vrm.meta;
   }
 
@@ -310,8 +310,8 @@ export class VrmDancer {
    * hair dark-tinted, face/eyes untouched, plus a glowing back-face outline that follows the skinning.
    * Material classes by name: VRoid (…_SKIN / …_CLOTH / …_HAIR) or our Blender exports (Skin / Cloth_* / Hair).
    */
-  applyJDLook(glowColor = 0xff4fd8) {
-    const vrm = this.vrm; if (!vrm || this.jd) return;
+  applyNeonLook(glowColor = 0xff4fd8) {
+    const vrm = this.vrm; if (!vrm || this.neon) return;
     const ramp = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 205, 205, 205, 255, 255, 255, 255, 255]), 3, 1, THREE.RGBAFormat);
     ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
     const avg = (tex, fallback) => {
@@ -377,7 +377,7 @@ export class VrmDancer {
       hull.position.copy(mesh.position); hull.quaternion.copy(mesh.quaternion); hull.scale.copy(mesh.scale);
       hull.frustumCulled = false; hull.renderOrder = -1; mesh.parent.add(hull);
     }
-    this.jd = true;
+    this.neon = true;
   }
   /** Blank-mask face: no outline on the front of the face (it leaks through eye sockets and lips) and egg-smooth shading. */
   blankFace(mesh, ours) {

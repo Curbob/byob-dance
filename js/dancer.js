@@ -98,12 +98,10 @@ export class Stage {
     gr.addColorStop(0, '#' + top.getHexString()); gr.addColorStop(0.55, '#' + mid.getHexString()); gr.addColorStop(1, '#07040d');
     g.fillStyle = gr; g.fillRect(0, 0, 4, 256); this.bgTex.needsUpdate = true;
   }
-  /** Light rig per coach type. MToon (VRM) shades as a toon ramp, so the toon-figure rig (key 2 + rims 2.5)
-   *  clips pale outfits to white; VRM gets softer key/rims and a little less exposure. */
+  /** Light rig per coach type: 'coach' = the 3D dancers, 'neon' and 'toon' = the two older built-in figures. */
   setLook(kind) {
-    const L = kind === 'vrm' ? (this.vrmLook || { hemi: 0.55, key: 1.15, rim: 0.9, exp: 0.85, bloom: 0.1 })
-      : kind === 'neon' ? { hemi: 1.1, key: 2.0, rim: 2.5, exp: 1.0, bloom: 0.35, thr: 1.05, rad: 0.08, tm: THREE.NoToneMapping }
-      : kind === 'jd' ? (this.jdLook || { hemi: 0.55, key: 0.45, rim: 0.15, exp: 1.0, bloom: 0.35, thr: 1.05, rad: 0.08, tm: THREE.NoToneMapping })
+    const L = kind === 'neon' ? { hemi: 1.1, key: 2.0, rim: 2.5, exp: 1.0, bloom: 0.35, thr: 1.05, rad: 0.08, tm: THREE.NoToneMapping }
+      : kind === 'coach' ? { hemi: 0.55, key: 0.45, rim: 0.15, exp: 1.0, bloom: 0.35, thr: 1.05, rad: 0.08, tm: THREE.NoToneMapping }
       : { hemi: 1.1, key: 2.0, rim: 2.5, exp: 0.95, bloom: 0.18 };
     this.bloom.threshold = L.thr ?? 0.96; this.bloom.radius = L.rad ?? 0.4;
     this.renderer.toneMapping = L.tm ?? THREE.ACESFilmicToneMapping; // neon: flat, saturated colour blocks
@@ -121,7 +119,6 @@ export class Stage {
     this.floorMat.color.copy(col).multiplyScalar(0.5 + 0.6 * pulse); this.floor.scale.setScalar(0.9 + 0.2 * pulse);
     this.ringMat.color.copy(col); this.ringMat.opacity = 0.25 + 0.5 * pulse; this.ring.scale.setScalar(1 + 0.06 * pulse);
     this.rimL.color.copy(col); this.rimR.color.copy(comp);
-    if (this.look === 'vrm') { this.rimL.color.lerp(new THREE.Color(1, 1, 1), 0.5); this.rimR.color.lerp(new THREE.Color(1, 1, 1), 0.5); } // keep skin/outfit colours true
     for (const b of this.beams) {
       b.mesh.rotation.z = 0.35 * Math.sin(beat * Math.PI / 4 + b.phase); b.mesh.rotation.x = 0.2 + 0.1 * Math.sin(beat * Math.PI / 8 + b.phase);
       b.mesh.material.color.copy(b.alt ? comp : col); b.mesh.material.opacity = 0.06 + 0.08 * pulse;

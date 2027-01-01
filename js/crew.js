@@ -63,7 +63,7 @@ export class Crew {
     const keys = rest.filter((_, i) => i !== skip).slice(0, 2), id = keys.join(); if (id === this.keys) return; this.keys = id;
     const made = [];
     try {
-      for (const k of keys) { const v = new VrmDancer(this.stage.scene, this.stage.camera); made.push(v); v.noTrails = true; v.visible = false; await v.load(AVATARS[k].file); v.applyJDLook(); v.dim(0.66); }
+      for (const k of keys) { const v = new VrmDancer(this.stage.scene, this.stage.camera); made.push(v); v.noTrails = true; v.visible = false; await v.load(AVATARS[k].file); v.applyNeonLook(); v.dim(0.66); }
     } catch (e) { console.warn('backup dancers unavailable', e); made.forEach(v => v.dispose()); if (this.keys === id) this.keys = ''; return; }
     if (this.keys !== id) { made.forEach(v => v.dispose()); return; } // the coach changed while we were loading
     this.members.forEach(v => v.dispose()); this.members = made;

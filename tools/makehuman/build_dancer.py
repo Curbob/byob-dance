@@ -28,8 +28,8 @@ CHARS = {
                  garments=[('Cloth_Shirt', 'shirt', '#19e3ff', 0.0035, dict(sleeve=1.0, drop=0.0)),
                            ('Cloth_Vest', 'vest', '#ff2e93', 0.010, {}),
                            ('Cloth_Tie', 'tie', '#ffe11a', 0.014, {}),
-                           ('Cloth_Pants', 'pants', '#6a2bd6', 0.005, dict(baggy=0.016)),
-                           ('Cloth_Tails', 'skirt', '#ff2e93', 0, dict(hem='#ffe11a', gap=130, drop=0.3, flare=0.03, pleats=0, vent=0.3)),
+                           ('Cloth_Pants', 'pants', '#6a2bd6', 0.005, dict(baggy=0.007)),
+                           ('Cloth_Tails', 'skirt', '#ff2e93', 0, dict(hem='#ffe11a', gap=130, drop=0.3, flare=0.05, pleats=0, vent=0.3)),
                            ('Cloth_Gloves', 'gloves', '#ffe11a', 0.0028, dict(start=0.8)),
                            ('Cloth_GloveCuffs', 'glove_cuffs', '#ffe11a', 0.013, dict(start=0.8)),
                            ('Cloth_Hat', 'fedora', '#ffe11a', 0, {}), ('Cloth_HatBand', 'hatband', '#ff2e93', 0, {})]),
@@ -37,20 +37,20 @@ CHARS = {
                  race=dict(african=0.0, asian=0.0, caucasian=1.0)),
                  skin='#f2d0b8', hair=('sidepony', '#ffc21f', '#b14dff'), iris='#2a6fd0', shoes='#ffffff', soles='#19e3ff',
                  shape=(('torso/measure-waist-circ-decr', 0.75), ('torso/measure-hips-circ-incr', 0.25)),
-                 garments=[('Cloth_Top', 'tank', '#ff2e93', 0.005, {}),
+                 garments=[('Cloth_Top', 'tank', '#ff2e93', 0.0095, {}),
                            ('Cloth_Shorts', 'shorts', '#7a2bff', 0.006, dict(len=0.09)),
                            ('Cloth_Skirt', 'skirt', '#19e3ff', 0, dict(hem='#ffffff')),
                            ('Cloth_Belt', 'belt', '#ffe11a', 0.02, {}),
                            ('Cloth_Gloves', 'gloves', '#ffe11a', 0.0028, {}),
                            ('Cloth_GloveCuffs', 'glove_cuffs', '#ffe11a', 0.011, {}),
-                           ('Cloth_Warmers', 'warmers', '#ff2e93', 0.008, dict(bell=0.05))]),
+                           ('Cloth_Warmers', 'warmers', '#ff2e93', 0.008, dict(bell=0.036))]),
   'mh_kenji': dict(name='Kenji', sex='m', ua=0.25, macro=dict(gender=1.0, age=0.42, muscle=0.7, weight=0.4, height=0.6, proportions=1.0,
                  race=dict(african=0.0, asian=1.0, caucasian=0.0)),
                  skin='#e8c4a0', hair=('spikes', '#ff4a1c', '#ffe11a'), iris='#2a1a10', shoes='#ffffff', soles='#7dff3a',
                  garments=[('Cloth_Jacket', 'shirt', '#7dff3a', 0.007, dict(sleeve=0.34, drop=0.0)),
                            ('Cloth_Zip', 'zip', '#ff7a1a', 0.0105, {}),
-                           ('Cloth_Joggers', 'pants', '#8a2be2', 0.005, dict(baggy=0.03)),
-                           ('Cloth_Cuffs', 'ankle_cuffs', '#ff7a1a', 0.021, {}),
+                           ('Cloth_Joggers', 'pants', '#8a2be2', 0.005, dict(baggy=0.016)),
+                           ('Cloth_Cuffs', 'ankle_cuffs', '#ff7a1a', 0.014, {}),
                            ('Cloth_Tied', 'skirt', '#19e3ff', 0, dict(hem='#ffffff', gap=215, drop=0.3, flare=0.0, pleats=6, sleeves=True)),
                            ('Cloth_Gloves', 'gloves', '#ff7a1a', 0.0028, dict(start=0.72)),
                            ('Cloth_GloveCuffs', 'glove_cuffs', '#ff7a1a', 0.012, dict(start=0.72)),
@@ -60,8 +60,8 @@ CHARS = {
                  skin='#b07850', hair=('braid', '#ff2fa8', '#ffe11a'), iris='#2a1a10', shoes='#ffffff', soles='#ff7a1a',
                  shape=(('torso/measure-waist-circ-decr', 0.6), ('torso/measure-hips-circ-incr', 0.2)),
                  garments=[('Cloth_Top', 'crop', '#19e3ff', 0.005, dict(sleeve=0.28)),
-                           ('Cloth_Pants', 'pants', '#7a2bff', 0.005, dict(baggy=0.045)),
-                           ('Cloth_Cuffs', 'ankle_cuffs', '#7dff3a', 0.021, {}),
+                           ('Cloth_Pants', 'pants', '#7a2bff', 0.005, dict(baggy=0.027)),
+                           ('Cloth_Cuffs', 'ankle_cuffs', '#7dff3a', 0.015, {}),
                            ('Cloth_Belt', 'belt', '#ff7a1a', 0.018, {}),
                            ('Cloth_Sash', 'sash', '#ff7a1a', 0, dict(hem='#ffe11a')),
                            ('Cloth_Gloves', 'gloves', '#7dff3a', 0.0028, dict(start=0.6)),
@@ -164,6 +164,30 @@ def main():
         t = sum(w.values()) or 1
         return {k: x / t for k, x in w.items()}
     VW = [vweights(v) for v in me.vertices]
+    # ---- slimmer bodies: the game's glowing outline adds 1.7 cm on every side, so the body underneath gives that back.
+    # Pull each vertex towards its bone's axis (lengths and joints stay put, so the motion fit doesn't change).
+    SLIM = {'upperarm': 0.66, 'lowerarm': 0.7, 'hand': 0.84, 'thigh': 0.72, 'calf': 0.72, 'torso': 0.82, 'neck': 0.8, **ch.get('slim', {})}
+    tv = [v.co for v, w in zip(me.vertices, VW) if w['torso'] > 0.9]; ty = sum(v.y for v in tv) / len(tv); before = [v.co.copy() for v in me.vertices]
+    def slim_to(p, n):
+        side = n[-2:]; part = n[:-2] if side in ('_l', '_r') else n
+        if part in ('head', 'foot', 'ball'): return p.copy()
+        if part in ('upperarm', 'lowerarm'): c, k = Vector((p.x, J[n].y, J[n].z)), SLIM[part]
+        elif side in ('_l', '_r') and part not in ('thigh', 'calf', 'clavicle'): c, k = Vector((p.x, J['hand' + side].y, J['hand' + side].z)), SLIM['hand']
+        elif part in ('thigh', 'calf'):
+            u = max(0, min(1, (p.z - z_collar) / 0.09)); c, k = Vector((J[n].x, J[n].y, p.z)), 1 - (1 - SLIM[part]) * u * u * (3 - 2 * u)  # full size where it enters the shoe
+        elif part == 'neck_01': c, k = Vector((0, J[n].y, p.z)), SLIM['neck']
+        else: c, k = Vector((0, ty, p.z)), SLIM['torso']
+        return c + (p - c) * k
+    for v in me.vertices:
+        gs = [(gname.get(e.group, ''), e.weight) for e in v.groups if gname.get(e.group) in J]; t = sum(w for _, w in gs)
+        if t > 0: v.co = sum((slim_to(before[v.index], n) * w for n, w in gs), Vector()) / t
+    for v in shoes.data.vertices:  # sneakers: a little narrower
+        q = shoes.matrix_world @ v.co; fx = J['foot_l'].x * (1 if q.x > 0 else -1); q.x = fx + (q.x - fx) * 0.9; v.co = shoes.matrix_world.inverted() @ q
+    me.update()
+    def girth(n, t, P_):  # mean radius halfway along a bone
+        a, b = J[n], J[{'upperarm_l': 'lowerarm_l', 'lowerarm_l': 'hand_l', 'thigh_l': 'calf_l', 'calf_l': 'foot_l'}[n]]; c = a.lerp(b, t); ax = (b - a).normalized()
+        r = [((q - c) - ax * (q - c).dot(ax)).length for q in P_ if abs((q - c).dot(ax)) < 0.015 and (q - c).length < 0.14]; return round(100 * sum(r) / max(1, len(r)), 1)
+    print('GIRTH', key, {n[:-2]: (girth(n, 0.5, before), girth(n, 0.5, [v.co for v in me.vertices])) for n in ('upperarm_l', 'lowerarm_l', 'thigh_l', 'calf_l')})
     headv = [v.co for v, w in zip(me.vertices, VW) if w['head'] > 0.5 and v.co.z > z_eye]
     hy = sum(v.y for v in headv) / len(headv); top = max(v.z for v in headv)
     def head_r(z0):  # ellipse radii of the head at height z0

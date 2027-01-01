@@ -18,7 +18,6 @@ const vrmCoach = new VrmDancer(stage.scene, stage.camera); window.__vrmCoach = v
 const neonCoach = new NeonDancer(stage.scene);
 const crew = stage.crew = new Crew(stage); window.__crew = crew;
 const castCrew = () => { if (crew.on && S.song) return crew.cast($('coach').value, S.seed); };
-{ const lk = new URLSearchParams(location.search).get('look'); if (lk) { const [hemi, key, rim, exp, bloom] = lk.split(',').map(Number); stage.vrmLook = { hemi, key, rim, exp, bloom }; } }
 // One load at a time, and only the latest choice: otherwise whichever file finishes last would win.
 let coachJob = Promise.resolve(), coachAsk = 0;
 function setCoach(v, buf = null) { const ask = ++coachAsk; return (coachJob = coachJob.then(() => (ask === coachAsk ? loadCoach(v, buf) : undefined))); }
@@ -28,8 +27,8 @@ async function loadCoach(v, buf) {
   if (v === 'neon') { stage.coach = neonCoach; stage.dancer.group.visible = false; vrmCoach.visible = false; neonCoach.visible = true; stage.setLook('neon'); window.__coach = { ok: true, name: 'Neon' }; return; }
   try {
     const meta = await vrmCoach.load(buf || AVATARS[v].file);
-    const jd = $('jdLook').checked; if (jd) vrmCoach.applyJDLook();
-    stage.dancer.group.visible = false; neonCoach.visible = false; vrmCoach.visible = true; stage.coach = vrmCoach; stage.setLook(jd ? 'jd' : 'vrm');
+    vrmCoach.applyNeonLook();
+    stage.dancer.group.visible = false; neonCoach.visible = false; vrmCoach.visible = true; stage.coach = vrmCoach; stage.setLook('coach');
     window.__coach = { ok: true, name: meta?.name || meta?.title, license: meta?.licenseName || meta?.licenseUrl }; castCrew();
   } catch (e) { console.error('coach load failed', e); window.__coach = { ok: false, err: String(e) }; pickCoach('toon'); useToon(); status('That dancer failed to load: ' + e.message); showBanner('Dancer failed to load', '#ffb37a'); }
 }
@@ -50,9 +49,6 @@ function pickCoach(v) { // select a coach in the menu, adding it first if it's o
   fetch('vendor/essentia-wasm.web.js', { method: 'HEAD' }).then(r => { if (r.ok) $('engineRow').hidden = false; }).catch(() => {});
 }
 $('coach').onchange = () => { if ($('coach').value === 'file') $('vrmFile').click(); else setCoach($('coach').value); };
-$('jdLook').onchange = () => { const v = $('coach').value; if (v !== 'neon' && v !== 'toon' && v !== 'file') setCoach(v); };
-{ const q = new URLSearchParams(location.search); if (q.get('jd') === '0') $('jdLook').checked = false;
-  const lk = q.get('jdlook'); if (lk) { const [hemi, key, rim, exp, bloom] = lk.split(',').map(Number); stage.jdLook = { hemi, key, rim, exp, bloom, thr: 1.05, rad: 0.08, tm: 0 }; } }
 $('vrmFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 80e6) { status('That .vrm is over 80 MB'); return; } setCoach('file', await f.arrayBuffer()); };
 const PALETTE = ['#ff66cc', '#33ddff', '#ffcc33', '#88ff66', '#b388ff', '#ff8855', '#66ffd9', '#ff5577'];
 const ROLE_NAME = { intro: 'Intro', verse: 'Verse', chorus: 'Chorus', bridge: 'Bridge', outro: 'Outro' };
