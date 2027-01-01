@@ -30,7 +30,7 @@
 </div>
 <div id="list"></div>
 <script type="module">
-import { MOVES, sampleMove, loadMocap, MOCAP_INFO } from './js/moves.js';
+import { MOVES, tooBusy, sampleMove, loadMocap, MOCAP_INFO } from './js/moves.js';
 import { drawPictogram } from './js/skeleton.js';
 import { loadCuration, verdictOf, setVerdict, verdicts, exportCuration } from './js/curation.js';
 const $ = (id) => document.getElementById(id);
@@ -62,7 +62,7 @@ function render() {
       vb.appendChild(b);
     }
     const tags = m.mocap ? `<br><span class="tag">${m.style}</span><span class="tag">${m.srcBpm} bpm src</span><span class="tag">${m.tags.speed} m/s</span><span class="tag">fit ${m.fitErrCm} cm</span>` : '';
-    row.innerHTML = `<div class="meta"><b>${m.name}</b><span>${m.beats} beats · energy ${m.energy} · difficulty ${(+m.difficulty).toFixed(1)}${m.tags ? ' · ' + m.tags.dom : ''}</span><br><span>${m.cue}</span>${tags}</div>`;
+    row.innerHTML = `<div class="meta"><b>${m.name}</b><span>${m.beats} beats · energy ${m.energy} · difficulty ${(+m.difficulty).toFixed(1)}${m.tags ? ' · ' + m.tags.dom : ''}</span><br><span>${m.cue}</span>${m.energy > 0 && !m.pose && verdictOf(m.id) !== 'keep' ? (tooBusy(m, 'hard') ? '<br><span class="tag" style="background:#8a2233">out: too busy</span>' : tooBusy(m) ? '<br><span class="tag" style="background:#7a5a1f">Hard only</span>' : '') : ''}${tags}</div>`;
     row.appendChild(vb);
     const c = document.createElement('canvas'); c.width = 110; c.height = 130; c.className = 'live'; row.appendChild(c); live.push([m, c]); io.observe(c);
     const frames = m.mocap ? Array.from({ length: 8 }, (_, i) => m.full[Math.floor(i * m.full.length / 8)]) : m.full;

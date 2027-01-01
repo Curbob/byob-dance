@@ -180,7 +180,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'ArrowLeft' && S.song) seek(songTime() - 5);
   else if (e.key === 'c') $('btnClick').click();
   else if (e.key === 'm') $('btnMirror').click();
-  else if (e.key === 'n') { const m = $('motion'); m.value = m.value === 'new' ? 'old' : 'new'; showBanner(m.value + ' motion', '#ffffff'); }
+  else if (e.key === 'n') { const m = $('motion'); m.selectedIndex = (m.selectedIndex + 1) % m.options.length; showBanner(m.selectedOptions[0].text, '#ffffff'); }
   else if (e.key === 'd') $('btnDebug').click();
   else if (e.key === 'f') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 });
@@ -268,7 +268,7 @@ function frame() {
   scheduleClicks();
   const t = songTime(), an = S.an;
   const b = beatPosition(an.beats, t);
-  const s = sampleRoutine(S.routine, an, b, { mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', snap: S.snap });
+  const s = sampleRoutine(S.routine, an, b, { mirror: S.mirror, groove: S.groove, tSec: t, old: $('motion').value === 'old', steps: $('motion').value === 'new', snap: S.snap });
   const labels = [...new Set(an.segments.map(x => x.label))];
   const seg = s.segIdx >= 0 ? an.segments[s.segIdx] : null;
   const color = seg ? PALETTE[labels.indexOf(seg.label) % PALETTE.length] : '#ff66cc';

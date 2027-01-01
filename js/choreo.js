@@ -1,23 +1,25 @@
 // choreo.js — turn an analysis (beats + sections) into a deterministic dance routine, and sample it with
 // "animator" polish: overlapping action between body parts, hip figure-8, weight shift, breathing, beat bounce.
-import { MOVES, MOVE_BY_ID, sampleMove, LEVELS, stepsOf, armActivity, makeCombo } from './moves.js';
+import { MOVES, MOVE_BY_ID, sampleMove, LEVELS, stepsOf, armActivity, makeCombo, tooBusy } from './moves.js';
 import { lerpPose, mirrorPose, solve } from './skeleton.js';
-import { isDropped } from './curation.js';
+import { isDropped, isKept } from './curation.js';
 import { HAND_KEYS } from './hands.js';
+import { planSteps, feetAt } from './steps.js';
 
 function rng(seed) { // mulberry32
   let a = seed >>> 0;
   return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-const PHRASE_BEATS = 32; // 8 bars: four different moves, each done then mirrored
+const VOCAB_SIZE = { easy: 12, normal: 14, hard: 16 }; // moves per song
 export const GENRES = { BR: 'Break', PO: 'Pop', LO: 'Lock', MH: 'Middle Hip-hop', LH: 'LA Hip-hop', HO: 'House', WA: 'Waack', KR: 'Krump', JS: 'Street Jazz', JB: 'Ballet Jazz' };
 
 /** Candidate moves for a song. source: 'mix' | 'mocap' | 'hand'; style: 'auto' | genre code. */
 function movePool(opts, rand) {
   const { source = 'mix', style = 'auto', bpm = 120 } = opts;
-  const hand = MOVES.filter(m => m.energy > 0 && !m.mocap && !m.pose && !isDropped(m));
-  let mocap = MOVES.filter(m => m.mocap && !isDropped(m));
+  const usable = (m) => !isDropped(m) && (isKept(m) || !tooBusy(m, opts.level || 'normal'));
+  const hand = MOVES.filter(m => m.energy > 0 && !m.mocap && !m.pose && usable(m));
+  let mocap = MOVES.filter(m => m.mocap && usable(m));
   // tempo match: clips are time-warped onto the song's beats; keep warps within ~±35%
   const fold = (r) => { while (r > 1.5) r /= 2; while (r < 0.75) r *= 2; return r; };
   const warp = (m) => Math.abs(Math.log2(fold(bpm / m.srcBpm)));
@@ -30,8 +32,13 @@ function movePool(opts, rand) {
   // difficulty level: cap (and for Hard, floor) move difficulty; fall back gracefully if the pool gets thin
   const L = LEVELS[opts.level || 'normal'] || LEVELS.normal;
   const lv = pool.filter(m => m.difficulty <= L.max && m.difficulty >= (L.min || 0));
-  if (lv.length >= 8) pool = lv;
-  else { const capped = pool.filter(m => m.difficulty <= L.max); if (capped.length >= 8) pool = capped; else pool = [...pool].sort((a, b) => a.difficulty - b.difficulty).slice(0, Math.max(8, Math.ceil(pool.length / 3))); }
+  const want = (VOCAB_SIZE[opts.level || 'normal'] || 14) + 6; // enough to choose from, or jumps and turns run out
+  if (lv.length >= want) pool = lv;
+  else { // thin pool: add the moves closest to this level's range
+    const mid = (L.max + (L.min || L.prefMin || 1)) / 2;
+    const rest = pool.filter(m => !lv.includes(m)).sort((a, b) => Math.abs(a.difficulty - mid) - Math.abs(b.difficulty - mid));
+    pool = [...lv, ...rest.slice(0, want - lv.length)];
+  }
   // simplicity: cap the number of distinct key poses per move (moves are 2–3 steps, repeated)
   const simple = pool.filter(m => stepsOf(m) <= L.steps);
   pool = simple.length >= 8 ? simple : [...pool].sort((a, b) => stepsOf(a) - stepsOf(b)).slice(0, 8);
@@ -94,6 +101,7 @@ function pickMove(energy, rand, usage, exclude, POOL, prevEnd = null) {
   let pool = POOL.filter(m => Math.abs(m.energy - target) <= 0.75 && !exclude.includes(m.id));
   if (pool.length < 4) pool = POOL.filter(m => Math.abs(m.energy - target) <= 1.25 && !exclude.includes(m.id));
   if (!pool.length) pool = POOL.filter(m => !exclude.includes(m.id));
+  if (!pool.length) pool = POOL;
   const minUse = Math.min(...pool.map(m => usage[m.id] || 0));
   let fresh = pool.filter(m => (usage[m.id] || 0) === minUse);
   let m;
@@ -172,7 +180,7 @@ export function buildRoutine(an, seed = 1, opts = {}) {
   const { pool: FULL, genres } = movePool({ bpm: an.bpm, ...opts }, rand);
   const L = LEVELS[opts.level || 'normal'] || LEVELS.normal;
   // bigger per-song vocabulary: ~4 moves per section so nothing fills a long stretch of the song
-  const VOCAB = { easy: 12, normal: 14, hard: 16 }[opts.level || 'normal'] || L.vocab;
+  const VOCAB = VOCAB_SIZE[opts.level || 'normal'] || L.vocab;
   // arm combos (donor arms layered on feet-led moves) are OFF by default since the 41 arm-led hand moves landed
   // (user call, round 11); ?combos=1 / opts.combos brings them back
   const vocab = pickVocab(FULL, VOCAB, rand, L.prefMin || 0, L);
@@ -314,9 +322,10 @@ function lockAt(lock, b) {
   return [lock.x[i] + (lock.x[i + 1] - lock.x[i]) * u, lock.z[i] + (lock.z[i + 1] - lock.z[i]) * u];
 }
 
-/** Motion style: `old` = the first version's timing (kept for side-by-side comparison), `snap` 0..1. */
-const OLD = { old: true, snap: 0 };
-const motionOf = (opts) => opts.old ? OLD : { old: false, snap: Math.round((opts.snap ?? 0.7) * 20) / 20 };
+/** Motion style: `old` = the first version's timing (kept for side-by-side comparison), `snap` 0..1,
+ *  `steps` = planted feet and real steps (js/steps.js). */
+const OLD = { old: true, snap: 0, steps: false };
+const motionOf = (opts) => opts.old ? OLD : { old: false, snap: Math.round((opts.snap ?? 0.7) * 20) / 20, steps: opts.steps ?? true };
 /** Foot-lock track for this motion style, built on first use (not part of the exported routine). */
 const LOCKS = new WeakMap();
 function lockFor(routine, an, mo) {
@@ -326,9 +335,26 @@ function lockFor(routine, an, mo) {
   return m.get(key);
 }
 
+const TRACKS = new WeakMap();
+function stepsFor(routine, an, mo) {
+  let m = TRACKS.get(routine); if (!m) TRACKS.set(routine, m = new Map());
+  if (!m.has(mo.snap)) {
+    const nBeats = an.beats.length, cache = new Map();
+    const raw = (b) => { const k = Math.round(b * 1e4); let r = cache.get(k); if (!r) { const e = routine.timeline[entryAt(routine.timeline, b)], pose = rawBase(routine, an, b, entryAt(routine.timeline, b), mo); cache.set(k, r = { pose, J: solve(pose), mocap: !!(e && MOVE_BY_ID[e.moveId].mocap) }); } return r; };
+    const spans = routine.timeline.map(e => {
+      const mv = MOVE_BY_ID[e.moveId], keys = [];
+      if (!mv.mocap) for (let loop = 0; loop < e.beats; loop += mv.beats) for (const [t] of mv.full) if (loop + t < e.beats - 1e-6) keys.push(e.beat + loop + t);
+      return { beat: e.beat, end: e.beat + e.beats, mocap: !!mv.mocap, keys };
+    });
+    m.set(mo.snap, planSteps(raw, spans, nBeats));
+  }
+  return m.get(mo.snap);
+}
+
 /** Raw choreographed pose at fractional beat b (move sampling + crossfade + planted-foot fix), no polish. */
 function rawPose(routine, an, b, mo) {
   const p = rawBase(routine, an, b, entryAt(routine.timeline, b), mo);
+  if (mo.steps) return p; // the step plan holds the feet instead
   const [lx, lz] = lockAt(lockFor(routine, an, mo), b); p.rootX += lx; p.rootZ += lz;
   return p;
 }
@@ -404,7 +430,7 @@ function handMotion(pose, routine, an, b, mo, mocap) {
   }
 }
 
-/** Pose + cue info for a fractional beat position. opts: {mirror, groove, overlap, tSec, old, snap}. */
+/** Pose + cue info for a fractional beat position. opts: {mirror, groove, overlap, tSec, old, snap, steps}. */
 export function sampleRoutine(routine, an, b, opts = {}) {
   const tl = routine.timeline, idx = entryAt(tl, b), e = idx >= 0 ? tl[idx] : null;
   const mo = motionOf(opts), isMocap = !!(e && MOVE_BY_ID[e.moveId].mocap);
@@ -443,6 +469,7 @@ export function sampleRoutine(routine, an, b, opts = {}) {
     pose.lElb += dr * 4 * Math.sin(T * 2.9); pose.rElb += dr * 4 * Math.sin(T * 2.3 + 2);
   }
   pose.spF += 1.5 * Math.sin(2 * Math.PI * (opts.tSec ?? 0) / 3.6); // breathing
+  if (mo.steps) { const f = feetAt(stepsFor(routine, an, mo), b); pose.rootX += f.shift[0]; pose.rootZ += f.shift[1]; pose.feet = { l: f.l, r: f.r }; }
   const out = opts.mirror ? mirrorPose(pose) : pose;
   const upcoming = [];
   for (let k = Math.max(0, idx + 1); k < tl.length && upcoming.length < 10; k++) upcoming.push(tl[k]);

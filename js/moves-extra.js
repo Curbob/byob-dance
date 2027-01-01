@@ -141,7 +141,7 @@ export const EXTRA_MOVES = [
 
   // ---------- waves, open shapes ----------
   { id: 'helloWave', name: 'Hello Wave', cue: 'Wave hello up high', beats: 4, energy: 1,
-    keys: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5].map((t, i) => [t, P(['wave', 'hip'], t < 2 ? ['soft', 'out'] : ['out', 'soft'],
+    keys: [0, 1, 2, 3].map((t, i) => [t, P(['wave', 'hip'], t < 2 ? ['soft', 'out'] : ['out', 'soft'],
       { lAbd: i % 2 ? 160 : 135, lElb: i % 2 ? 10 : 40, rootX: t < 2 ? -0.04 : 0.04, hdT: i % 2 ? -4 : 4, spS: 6 })]) },
   { id: 'wiper', name: 'Windshield Wipers', cue: 'Both arms up, tip side to side', beats: 4, energy: 1, feel: 'flow',
     keys: alt(['wiperOut', 'wiperIn'], ['out', 'bend'], { ...SR, spS: 10, hdT: 8 }, {}) },
@@ -161,7 +161,7 @@ export const EXTRA_MOVES = [
   { id: 'vCheer', name: 'High V, Low V', cue: 'Cheer it — up, then down', beats: 4, energy: 1, feel: 'hit',
     keys: hitBack(P(['vUp', 'vUp'], ['out', 'out'], { hdN: -14 }), P(['lowV', 'lowV'], ['bend', 'bend'], { bob: -0.03, hdN: 4 })) },
   { id: 'birdFlap', name: 'Bird Flap', cue: 'Flap those wings', beats: 4, energy: 1,
-    keys: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5].map((t, i) => [t, P(i % 2 ? ['flapDown', 'flapDown'] : ['flapUp', 'flapUp'], i % 2 ? ['bend', 'bend'] : ['soft', 'soft'],
+    keys: [0, 1, 2, 3].map((t, i) => [t, P(i % 2 ? ['flapDown', 'flapDown'] : ['flapUp', 'flapUp'], i % 2 ? ['bend', 'bend'] : ['soft', 'soft'],
       { bob: i % 2 ? -0.03 : 0, rootX: t < 2 ? 0.04 : -0.04, spF: 6, hdN: i % 2 ? 4 : -6 })]) },
   { id: 'windmill', name: 'Windmill', cue: 'Big straight arms, swap through', beats: 4, energy: 2, feel: 'flow',
     keys: alt(['up', 'down'], ['bend', 'out'], { ...SL, spS: -10, hdN: -10, hdT: -6 }, {}) },
@@ -191,7 +191,7 @@ export const EXTRA_MOVES = [
 
   // ---------- novelty / everyday actions ----------
   { id: 'chickenWing', name: 'Chicken Wings', cue: 'Flap those elbows', beats: 4, energy: 2, tags: { dom: 'groove' },
-    keys: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5].map((t, i) => [t, P(i % 2 ? ['wingDn', 'wingDn'] : ['wingUp', 'wingUp'], i % 2 ? ['bend', 'bend'] : ['soft', 'soft'],
+    keys: [0, 1, 2, 3].map((t, i) => [t, P(i % 2 ? ['wingDn', 'wingDn'] : ['wingUp', 'wingUp'], i % 2 ? ['bend', 'bend'] : ['soft', 'soft'],
       { bob: i % 2 ? -0.03 : 0, spF: 10, hdN: i % 2 ? 8 : -4, rootX: t < 2 ? 0.03 : -0.03 })]) },
   { id: 'swim', name: 'Swim', cue: 'Reach and pull — freestyle', beats: 4, energy: 2, feel: 'flow',
     keys: alt(['swimF', 'swimB'], ['bend', 'soft'], { spT: 18, spF: 6, hdR: -12, rootX: 0.03 }, { bob: -0.02 }) },

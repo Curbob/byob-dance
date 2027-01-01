@@ -122,7 +122,7 @@ export const MOVES = [
     [3, P(['side', 'side'], ['stand', 'stand'], { spS: 0 })],
   ] },
   { id: 'clapHigh', name: 'Clap High', cue: 'Clap above your head', beats: 4, energy: 2, keys: [
-    ...[0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5].map((t, i) => [t, P(i % 2 ? ['vUp', 'vUp'] : ['clapHi', 'clapHi'], t < 2 ? ['bend', 'out'] : ['out', 'bend'], { rootX: t < 2 ? 0.06 : -0.06, hdN: -15 })]),
+    ...[0, 1, 2, 3].map((t, i) => [t, P(i % 2 ? ['vUp', 'vUp'] : ['clapHi', 'clapHi'], t < 2 ? ['bend', 'out'] : ['out', 'bend'], { rootX: t < 2 ? 0.06 : -0.06, hdN: -15 })]),
   ] },
 
   // ---------- energy 3 ----------
@@ -272,6 +272,37 @@ export function moveSteps(m) {
 }
 /** lazily computed + cached (module load order: sampleMove's tables aren't ready at this point) */
 export function stepsOf(m) { if (m.steps == null) m.steps = moveSteps(m); return m.steps; }
+
+/**
+ * How busy a move is to follow, over its first 4 beats: arm direction changes per beat, hand travel (m/beat per
+ * hand) and foot travel (m/beat). Small wobbles under 14 cm don't count as a direction change.
+ */
+export function busyness(m) {
+  if (m.busy) return m.busy;
+  const len = Math.min(4, m.beats), N = Math.round(len * 16), J = [];
+  for (let i = 0; i <= N; i++) J.push(solve(sampleMove(m, (i / N) * len * 0.999, false)));
+  let travel = 0, turns = 0, foot = 0;
+  for (const h of ['lHa', 'rHa']) {
+    let acc = [0, 0, 0], last = null;
+    for (let i = 1; i <= N; i++) {
+      const s = J[i][h].map((v, j) => (v - J[i].chest[j]) - (J[i - 1][h][j] - J[i - 1].chest[j]));
+      travel += Math.hypot(...s); acc = acc.map((v, j) => v + s[j]);
+      const L = Math.hypot(...acc); if (L < 0.14) continue;
+      const u = acc.map(v => v / L); if (last && u[0] * last[0] + u[1] * last[1] + u[2] * last[2] < 0.3) turns++;
+      last = u; acc = [0, 0, 0];
+    }
+  }
+  for (const f of ['lAn', 'rAn']) for (let i = 1; i <= N; i++) foot += Math.hypot(...J[i][f].map((v, j) => v - J[i - 1][f][j]));
+  return (m.busy = { turns: turns / len, travel: travel / len / 2, foot: foot / len });
+}
+// hand-made moves that are hard to copy from a screen: Hard only
+const TRICKY = new Set(['charleston', 'runningMan', 'snake', 'bodyWave', 'lawnmower', 'shimmy', 'swim', 'grapevine', 'armRoll']);
+/** True when a player can't be expected to follow this move at this level. A 'keep' verdict in the gallery overrides it. */
+export function tooBusy(m, level = 'normal') {
+  if (!m.mocap) return level !== 'hard' && TRICKY.has(m.id);
+  const b = busyness(m), hard = level === 'hard';
+  return b.turns > (hard ? 1.5 : 1) || b.travel > 0.9 || b.foot > (hard ? 1.2 : 0.8) || stepsOf(m) > (hard ? 3 : 2);
+}
 
 const ARM_KEYS = ['lAbd', 'lFlx', 'lTw', 'lElb', 'rAbd', 'rFlx', 'rTw', 'rElb', ...HAND_KEYS.flatMap(k => ['l' + k, 'r' + k])];
 /**

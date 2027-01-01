@@ -21,6 +21,7 @@ export function setVerdict(id, v) {
   if (v) l[id] = v; else delete l[id];
   globalThis.localStorage?.setItem(KEY, JSON.stringify(l));
 }
+export const isKept = (m) => verdictOf(m.id) === 'keep';
 export const isDropped = (m) => verdictOf(m.id) === 'drop' || (m.combo && m.combo.some(x => verdictOf(x.id) === 'drop'));
 export function exportCuration() {
   return JSON.stringify({ format: 'dance-curation/1', saved: new Date().toISOString(), verdicts: verdicts() }, null, 1);

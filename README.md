@@ -23,18 +23,31 @@ Open http://127.0.0.1:8742/ for the game or http://127.0.0.1:8742/moves.html for
 | `js/moves.js`, `js/moves-extra.js` | hand-made moves as key poses on beats |
 | `js/hands.js` | hand shapes and palm directions |
 | `js/choreo.js` | builds the routine from the song's structure, then samples it smoothly |
+| `js/steps.js` | footwork: which foot is planted, which one steps, and the leg bending to match |
 | `js/skeleton.js` | pose to joint positions, mirroring, cue-card pictograms |
 | `js/avatar.js` | puts the motion on a VRM avatar |
 | `tools/` | checks and build scripts |
 
-Motion controls: **Snap** sets how sharply the coach hits each pose, and **Motion** switches between the current timing and
-the first version for comparison (`N` key).
+Motion controls: **Snap** sets how sharply the coach hits each pose. **Motion** (`N` key) switches between the current
+motion and two earlier versions, for comparison.
 
-`node tools/timing-check.mjs` checks that every new move lands on its beat. Most of the other checks also need a motion-capture
-file that isn't in this repo; the game itself runs fine without it, using the hand-made moves.
+## What you get from a download
+
+The whole game: song analysis, routines, all four coaches, the sample songs and the hand-made moves. Two things the
+author uses locally are left out because of their licence or size: a set of motion-capture test moves and some extra
+anime avatars. The game notices they're missing and carries on without them. You can load your own `.vrm` avatar.
+
+## Checks
+
+`node tools/timing-check.mjs` (moves land on the beat) and `node tools/steps-check.mjs` (planted feet don't slide) work
+from a plain download. The others need the motion-capture file.
 
 The browser-based checks need `cd _npm && npm install` and Google Chrome.
 
 Songs should be 4/4 with a steady tempo. Bluetooth speakers add delay: use the A/V offset slider.
 
 See [CREDITS.md](CREDITS.md) for music, avatar and library licences.
+
+## Licence
+
+Code: [MIT](LICENSE). Music, avatars and libraries keep their own licences, listed in [CREDITS.md](CREDITS.md).

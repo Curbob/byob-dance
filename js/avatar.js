@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '../vendor/three-vrm.module.min.js';
-import { solve, REST } from './skeleton.js';
+import { solve, footTargets, kneeYaw } from './skeleton.js';
+import { ANKLE, legIK, maxHipY } from './steps.js';
 
 export const AVATARS = {
   shino: { file: 'assets/avatars/Sendagaya_Shino.vrm', name: 'Shino', sex: 'f' },
@@ -87,6 +88,10 @@ export class VrmDancer {
     }
     this.restHipsY = wp('hips').y;
     this.restFootMin = this.footMin();
+    // leg measurements for the step IK (metres, after scaling)
+    const D = (a, b) => wp(a).distanceTo(wp(b));
+    this.leg = { thigh: D('leftUpperLeg', 'leftLowerLeg'), shin: D('leftLowerLeg', 'leftFoot'), ankle: wp('leftFoot').y, hipW: Math.abs(wp('leftUpperLeg').x - wp('rightUpperLeg').x) / 2,
+      foot: wp('leftToes') ? Math.hypot(wp('leftToes').z - wp('leftFoot').z, wp('leftToes').x - wp('leftFoot').x) : 0.13 };
     // map: VRM bone -> [our rotation key, rest-alignment key]; order = parents before children
     this.map = [['hips', 'root'], ['spine', 's1'], ['chest', 's2'], ['upperChest', 's2'], ['neck', 'neck'], ['head', 'head']];
     for (const [s, side] of SIDES) this.map.push(
@@ -158,6 +163,28 @@ export class VrmDancer {
     }
   }
 
+  /** Real footwork: put the hips at our rig's height, then bend this model's own legs to the planned feet. */
+  plantFeet(p, J, hips, target) {
+    const L = this.leg, F = footTargets(p, J.pelvis, L.ankle, L.foot), at = (n) => this.bone(n).getWorldPosition(new THREE.Vector3()).toArray();
+    target.y = this.restHipsY + (J.lHip[1] + J.rHip[1]) / 2 - (ANKLE + 0.89); // straight standing leg = this model's rest height
+    const place = () => { hips.position.copy(hips.parent.worldToLocal(target.clone())); hips.updateMatrixWorld(true); };
+    place();
+    let drop = 0;
+    for (const [s, side] of SIDES) { const h = at(side + 'UpperLeg'); drop = Math.max(drop, h[1] - maxHipY(h, F[s].at, L.thigh + L.shin)); }
+    if (drop > 0) { target.y -= drop; place(); }
+    const W = new THREE.Quaternion();
+    const set = (n, q, r) => { const b = this.bone(n); if (!b) return; W.copy(TQ(q)); if (r) W.multiply(this.R[r]); W.multiply(this.sceneQ); b.parent.getWorldQuaternion(this._q); b.quaternion.copy(this._q.invert().multiply(W)); b.updateMatrixWorld(true); };
+    for (const [s, side] of SIDES) {
+      const ik = legIK(at(side + 'UpperLeg'), F[s].at, L.thigh, L.shin, kneeYaw(p, F[s], s));
+      set(side + 'UpperLeg', ik.qUL, s + 'UL'); set(side + 'LowerLeg', ik.qLL, s + 'LL');
+      const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), F[s].yaw * Math.PI / 180);
+      set(side + 'Foot', yaw.multiply(this._sq.setFromAxisAngle(new THREE.Vector3(1, 0, 0), F[s].pitch * Math.PI / 180)).toArray()); // flat foot = the model's own standing foot
+      // heel up: the toes stay flat on the floor
+      const toes = this.bone(side + 'Toes');
+      if (toes) { const up = p.feet[s].lift < 0.02 ? Math.max(0, F[s].pitch) : 0; toes.parent.getWorldQuaternion(this._q); W.copy(this._q); const ax = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), F[s].yaw * Math.PI / 180).applyQuaternion(W.clone().invert()); toes.quaternion.setFromAxisAngle(ax, -up * Math.PI / 180); }
+    }
+  }
+
   update(pose, color, dt) {
     if (!this.ready) return;
     this.t += dt;
@@ -188,8 +215,11 @@ export class VrmDancer {
     const hips = this.bone('hips');
     const target = new THREE.Vector3(J.pelvis[0], this.restHipsY, J.pelvis[2]);
     hips.position.copy(hips.parent.worldToLocal(target.clone())); hips.updateMatrixWorld(true);
-    target.y += this.restFootMin + Math.max(0, pose.jump || 0) - this.footMin();
-    hips.position.copy(hips.parent.worldToLocal(target.clone()));
+    if (pose.feet) this.plantFeet(p, J, hips, target);
+    else {
+      target.y += this.restFootMin + Math.max(0, pose.jump || 0) - this.footMin();
+      hips.position.copy(hips.parent.worldToLocal(target.clone()));
+    }
     // big jumps (seek / rebuild) would make spring bones explode
     if (this.lastRoot && this.lastRoot.distanceTo(target) > 0.6) this.vrm.springBoneManager?.reset?.();
     this.lastRoot = target.clone();

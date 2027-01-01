@@ -1,4 +1,5 @@
 import { HAND_KEYS, HAND_REST } from './hands.js';
+import { ANKLE, legIK, maxHipY, ankleTarget, heelLift } from './steps.js';
 // skeleton.js — semantic pose params -> joint positions (forward kinematics), no three.js dependency.
 // Figure faces +Z (toward camera). Figure's LEFT side is +X (screen right), so the dancer naturally
 // mirrors the player like a dance-game coach.
@@ -28,6 +29,7 @@ export function mirrorPose(p) {
   const q = Object.assign({}, p);
   for (const [a, b] of SWAP) { q[a] = p[b]; q[b] = p[a]; }
   for (const k of NEGATE) q[k] = -p[k];
+  if (p.feet) { const m = (f) => ({ ...f, x: -f.x, yaw: -f.yaw }); q.feet = { l: m(p.feet.r), r: m(p.feet.l) }; }
   return q;
 }
 export function lerpPose(a, b, t) {
@@ -90,8 +92,37 @@ export function solve(p, Q = null) {
   const minY = Math.min(J.lAn[1], J.rAn[1], J.lToe[1], J.rToe[1]) - 0.035;
   const dy = -minY + Math.max(0, p.jump);
   for (const k in J) J[k] = [J[k][0], J[k][1] + dy, J[k][2]];
+  if (p.feet) plantFeet(p, J, Q);
   return J;
 }
+
+/** Smooth minimum: the hips sink gently as a leg runs out of length. */
+const softMin = (a, b, k = 0.02) => { const h = Math.max(0, k - Math.abs(a - b)) / k; return Math.min(a, b) - h * h * k / 4; };
+/** Per-foot targets (ankle position + how far the heel is off the floor) for a pose with `feet`. */
+export function footTargets(p, pelvis, ankleH = ANKLE, footLen = BONES.foot) {
+  const { l, r } = p.feet, dx = l.x - r.x, dz = l.z - r.z, D2 = dx * dx + dz * dz || 1;
+  const w = Math.max(0, Math.min(1, ((pelvis[0] - r.x) * dx + (pelvis[2] - r.z) * dz) / D2)); // share of the body over the left foot
+  const wide = Math.min(1, Math.sqrt(D2) / 0.3), out = {};
+  for (const [s, f, share] of [['l', l, w], ['r', r, 1 - w]]) {
+    const heel = f.lift > 0.02 || f.pitch < -2 ? 0 : heelLift(share) * wide;
+    out[s] = { at: ankleTarget(f, Math.max(0, p.jump), heel, ankleH, footLen), pitch: f.pitch + heel, yaw: f.yaw };
+  }
+  return out;
+}
+/** Bend the legs so the feet are exactly where the step plan (js/steps.js) put them. */
+function plantFeet(p, J, Q) {
+  const B = BONES, F = footTargets(p, J.pelvis);
+  let drop = 0; for (const s of ['l', 'r']) { const top = maxHipY(J[s + 'Hip'], F[s].at, B.thigh + B.shin); drop = Math.max(drop, J[s + 'Hip'][1] - softMin(J[s + 'Hip'][1], top)); }
+  for (const k in J) if (!/^[lr](An|Kn|Toe)$/.test(k)) J[k] = [J[k][0], J[k][1] - drop, J[k][2]];
+  for (const s of ['l', 'r']) {
+    const t = F[s], ik = legIK(J[s + 'Hip'], t.at, B.thigh, B.shin, kneeYaw(p, t, s));
+    const qF = chain(qAxis(Y, t.yaw), qAxis(X, t.pitch));
+    J[s + 'Kn'] = ik.knee; J[s + 'An'] = ik.ankle; J[s + 'Toe'] = add(ik.ankle, qRot(qF, [0, -0.03, B.foot]));
+    if (Q) Object.assign(Q, { [s + 'UL']: ik.qUL, [s + 'LL']: ik.qLL, [s + 'Ft']: qF });
+  }
+}
+/** Knees point between the toes and the hips, a little outwards. */
+export const kneeYaw = (p, t, s) => { const d = ((t.yaw - p.yaw) % 360 + 540) % 360 - 180; return p.yaw + d * 0.6 + (s === 'l' ? 8 : -8); };
 
 export const LIMBS = [
   ['pelvis', 'mid', 0.11], ['mid', 'chest', 0.12], ['chest', 'neck', 0.05],
